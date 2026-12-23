@@ -1,0 +1,96 @@
+package skipcap
+
+import (
+	"fmt"
+	"log/slog"
+	"strconv"
+	"strings"
+)
+
+// The types below hold secrets: the API key, images, the login and password
+// of the task proxy or the answer. With any fmt verb and in slog they print a summary without them.
+
+func describe(name string, pairs ...string) string {
+	var b strings.Builder
+	b.WriteString("skipcap." + name + "{")
+	sep := ""
+	for i := 0; i+1 < len(pairs); i += 2 {
+		if pairs[i+1] == "" {
+			continue
+		}
+		b.WriteString(sep + pairs[i] + ": " + pairs[i+1])
+		sep = ", "
+	}
+	b.WriteString("}")
+	return b.String()
+}
+
+func quoted(value string) string {
+	if value == "" {
+		return ""
+	}
+	return fmt.Sprintf("%q", value)
+}
+
+func hidden(set bool) string {
+	if set {
+		return redacted
+	}
+	return ""
+}
+
+func (t ImageTask) describe() string {
+	return describe("ImageTask", "ImagePath", quoted(t.ImagePath),
+		"Image", hidden(t.Image != nil), "ImageBase64", hidden(t.ImageBase64 != ""))
+}
+
+func (t GridTask) describe() string {
+	return describe("GridTask", "ImagePath", quoted(t.ImagePath),
+		"Image", hidden(t.Image != nil), "ImageBase64", hidden(t.ImageBase64 != ""),
+		"Instructions", quoted(t.Instructions))
+}
+
+func (t TurnstileTask) describe() string {
+	return describe("TurnstileTask", "SiteKey", quoted(t.SiteKey), "PageURL", quoted(t.PageURL),
+		"PageData", hidden(t.PageData != ""), "TaskProxy", t.TaskProxy.summary())
+}
+
+func (t RecaptchaV2Task) describe() string {
+	return describe("RecaptchaV2Task", "SiteKey", quoted(t.SiteKey), "PageURL", quoted(t.PageURL),
+		"TaskProxy", t.TaskProxy.summary())
+}
+
+func (p *TaskProxy) summary() string {
+	if p == nil {
+		return ""
+	}
+	return describe("TaskProxy", "Type", quoted(p.Type), "Host", quoted(p.Host), "Port", strconv.Itoa(p.Port),
+		"Login", hidden(p.Login != ""), "Password", hidden(p.Password != ""))
+}
+
+func (s Solution) describe() string {
+	return describe("Solution", "TaskID", quoted(s.TaskID), "Answer", hidden(true),
+		"SolveTime", s.SolveTime.String(), "RequestID", quoted(s.RequestID))
+}
+
+func (c Client) describe() string {
+	return describe("Client", "BaseURL", quoted(c.s.baseURL), "APIKey", hidden(true))
+}
+
+func (t ImageTask) Format(f fmt.State, _ rune)       { fmt.Fprint(f, t.describe()) }
+func (t GridTask) Format(f fmt.State, _ rune)        { fmt.Fprint(f, t.describe()) }
+func (t TurnstileTask) Format(f fmt.State, _ rune)   { fmt.Fprint(f, t.describe()) }
+func (t RecaptchaV2Task) Format(f fmt.State, _ rune) { fmt.Fprint(f, t.describe()) }
+func (p TaskProxy) Format(f fmt.State, _ rune)       { fmt.Fprint(f, p.summary()) }
+func (s Solution) Format(f fmt.State, _ rune)        { fmt.Fprint(f, s.describe()) }
+func (c Client) Format(f fmt.State, _ rune)          { fmt.Fprint(f, c.describe()) }
+func (e Error) Format(f fmt.State, _ rune)           { fmt.Fprint(f, e.Error()) }
+
+func (t ImageTask) LogValue() slog.Value       { return slog.StringValue(t.describe()) }
+func (t GridTask) LogValue() slog.Value        { return slog.StringValue(t.describe()) }
+func (t TurnstileTask) LogValue() slog.Value   { return slog.StringValue(t.describe()) }
+func (t RecaptchaV2Task) LogValue() slog.Value { return slog.StringValue(t.describe()) }
+func (p TaskProxy) LogValue() slog.Value       { return slog.StringValue(p.summary()) }
+func (s Solution) LogValue() slog.Value        { return slog.StringValue(s.describe()) }
+func (c Client) LogValue() slog.Value          { return slog.StringValue(c.describe()) }
+func (e Error) LogValue() slog.Value           { return slog.StringValue(e.Error()) }

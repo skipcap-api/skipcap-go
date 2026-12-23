@@ -1,0 +1,53 @@
+# Changelog
+
+## 0.1.0
+
+First release.
+
+- Breaking against the earlier drafts: `TaskProxy` is a `*skipcap.TaskProxy`
+  (`Type`, `Host`, `Port`, `Login`, `Password`) and no longer a string. It is a
+  field of `RecaptchaV2Task` and `TurnstileTask`; `RecaptchaV3Task` has no
+  proxy. A wrong type, a port outside 1–65535 or a login without a password is
+  an error before any request. The login and password are kept out of errors,
+  `fmt` and `log/slog`.
+- Error code `CodeProxyUnreachable` (`proxy_unreachable`): the task proxy did
+  not work. The task is not sent again.
+- `Solution.Billing` and `Error.Billing` of a failed task: a `*Billing` with
+  `Charged` and `Reason`, nil when the API did not say.
+- `Balance` reads the balance of the account (`GET /api/balance`): a
+  `*Balance` with `Limited`, `Real`, `Bonus`, `Frozen`, `Available`,
+  `BonusExpiresAt` and `BonusExpiring`; sums are decimal strings as sent, so no
+  digit is lost. A balance too low for a task is a `KindInsufficientBalance`
+  error (HTTP 402 `insufficient_balance`), never repeated. Codes
+  `CodeInsufficientBalance`, `CodeBalanceUnavailable` (a balance read is
+  repeated after it), `CodeInsufficientScope` and `CodeIPNotAllowed`.
+- `Balance` returns too many balance reads (`ERROR_RATE_LIMIT`) at once, with
+  no repeat, unless the answer has `Retry-After`. An HTTP 402 is final even
+  when its body breaks off: never repeated, code `insufficient_balance`.
+
+- `Image`, `Text`, `Grid`, `RecaptchaV2`, `RecaptchaV3`, `Turnstile` and `Solve`:
+  one call per CAPTCHA, waiting for the same task until the deadline.
+- `Submit`, `Result` and `Wait` for polling on request; `Report`.
+- `context.Context` first in every network method: its deadline is the
+  deadline of the call, its cancellation ends the call at once.
+- A `*Client` is safe for concurrent use and puts no cap on parallel calls; its
+  own HTTP client keeps up to 100 idle connections to the API. An HTTP client
+  given with `WithHTTPClient` keeps its own settings.
+- One error type `*skipcap.Error` with a `Kind`; kinds work with `errors.Is`.
+- Waiting for an existing task goes on through transient failures until the
+  deadline; the deadline error keeps the last error as its `Cause`. Polling
+  with an interval asks at once, then every interval, and goes on through
+  transient failures too.
+- Idempotency codes `invalid_idempotency_key`, `idempotency_conflict`,
+  `idempotency_unavailable`; 409 `idempotency_conflict` is a
+  `KindInvalidRequest`, other 409s stay a `KindAPI`.
+- Error kinds need both the status and the code; the API key and the task
+  proxy are removed from error messages and bodies; tasks, solutions, errors
+  and the client print without secrets in `fmt` and `log/slog`.
+- The HTTP client of `NewClient` does not follow redirects.
+- Durations are checked before any request; `Timeouts.LongRequest` is at
+  least 10 s.
+- Defaults: connect 5 s, request timeout 30 s, waiting request 75 s, deadline
+  70 s for image, text and grid and 300 s for reCAPTCHA, Turnstile and `Wait`
+  without an interval, polling for up to 180 s, at most 2 repeats per request,
+  2 attempts after a failed task.
