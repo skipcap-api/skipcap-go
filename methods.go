@@ -141,8 +141,8 @@ func (c *Client) Submit(ctx context.Context, task Task, opts ...Option) (string,
 // With a wait of up to 60 seconds, in whole seconds, the API answers as soon
 // as the task finishes, or after the wait if it is still being solved.
 func (c *Client) Result(ctx context.Context, taskID string, wait time.Duration, opts ...Option) (*Solution, error) {
-	if wait < 0 || wait > maxWait*time.Second {
-		return nil, fmt.Errorf("skipcap: wait must be from 0 to %d seconds", maxWait)
+	if wait < 0 || wait > maxWait*time.Second || wait%time.Second != 0 {
+		return nil, fmt.Errorf("skipcap: wait must be from 0 to %d seconds in whole seconds", maxWait)
 	}
 	s, err := c.settings(opts)
 	if err != nil {

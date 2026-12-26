@@ -167,28 +167,106 @@ const minSecret = 8
 // the API sent back. The task_id field is kept as is; the client never acts
 // on this copy.
 func (s *settings) redact(text []byte) []byte {
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(text, &fields) == nil && fields != nil {
+	if len(s.secrets()) == 0 {
+		return text
+	}
+	clean, changed, ok := s.redactJSONValue(text, true)
+	if !ok {
+		return s.replaceSecrets(text)
+	}
+	if !changed {
+		return text
+	}
+	return clean
+}
+
+func (s *settings) redactJSONValue(raw json.RawMessage, skipTaskID bool) (json.RawMessage, bool, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return nil, false, false
+	}
+	switch trimmed[0] {
+	case '{':
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(trimmed, &fields) != nil || fields == nil {
+			return nil, false, false
+		}
 		changed := false
 		for name, value := range fields {
-			if name == "task_id" {
+			if skipTaskID && name == "task_id" {
 				continue
 			}
-			if clean := s.replaceSecrets(value); !bytes.Equal(clean, value) {
+			clean, childChanged, ok := s.redactJSONValue(value, false)
+			if !ok {
+				return nil, false, false
+			}
+			if childChanged {
 				fields[name], changed = clean, true
 			}
 		}
-		if body, err := json.Marshal(fields); changed && err == nil {
-			return body
+		if !changed {
+			return raw, false, true
 		}
-		return text
+		body, err := json.Marshal(fields)
+		if err != nil {
+			return nil, false, false
+		}
+		return body, true, true
+	case '[':
+		var items []json.RawMessage
+		if json.Unmarshal(trimmed, &items) != nil || items == nil {
+			return nil, false, false
+		}
+		changed := false
+		for i, item := range items {
+			clean, childChanged, ok := s.redactJSONValue(item, false)
+			if !ok {
+				return nil, false, false
+			}
+			if childChanged {
+				items[i], changed = clean, true
+			}
+		}
+		if !changed {
+			return raw, false, true
+		}
+		body, err := json.Marshal(items)
+		if err != nil {
+			return nil, false, false
+		}
+		return body, true, true
+	case '"':
+		var str string
+		if json.Unmarshal(trimmed, &str) != nil {
+			return nil, false, false
+		}
+		clean := s.replaceSecretsString(str)
+		if clean == str {
+			return raw, false, true
+		}
+		body, err := json.Marshal(clean)
+		if err != nil {
+			return nil, false, false
+		}
+		return body, true, true
+	default:
+		if !json.Valid(trimmed) {
+			return nil, false, false
+		}
+		return raw, false, true
 	}
-	return s.replaceSecrets(text)
 }
 
 func (s *settings) replaceSecrets(text []byte) []byte {
 	for _, secret := range s.secrets() {
 		text = bytes.ReplaceAll(text, []byte(secret), []byte(redacted))
+	}
+	return text
+}
+
+func (s *settings) replaceSecretsString(text string) string {
+	for _, secret := range s.secrets() {
+		text = strings.ReplaceAll(text, secret, redacted)
 	}
 	return text
 }

@@ -189,3 +189,20 @@ func TestReportIsNeverSentAutomatically(t *testing.T) {
 		t.Fatal("the client sent a report by itself")
 	}
 }
+
+func TestNilOptionIsIgnored(t *testing.T) {
+	rt := &roundTrip{}
+	client, err := NewClient(WithAPIKey(testKey), WithHTTPClient(&http.Client{Transport: rt}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Text(context.Background(), TextTask{Text: "2 + 2"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Result(context.Background(), testTask, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(rt.requests) != 2 {
+		t.Fatalf("got %d requests, want 2", len(rt.requests))
+	}
+}

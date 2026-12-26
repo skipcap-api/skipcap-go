@@ -1,10 +1,25 @@
 # Changelog
 
+## 0.1.1
+
+Contract alignment and reliability fixes.
+
+- Require a non-empty `Instructions` string on `GridTask` / `Grid()` to match
+  the API requirement.
+- Redact secrets recursively over decoded JSON string values (including
+  escaped characters such as `\"`, `\\`, and `\u0026`) and fall back to raw
+  byte redaction on marshal/unmarshal errors.
+- Reject non-whole-second `wait` durations in `Client.Result` instead of
+  silently truncating down.
+- Guard `NewClient` and call options against `nil` option values.
+- Align `client_page_failure*` billing reasons and HTTP 504 handling without
+  `task_id`.
+
 ## 0.1.0
 
 First release.
 
-- Breaking against the earlier drafts: `TaskProxy` is a `*skipcap.TaskProxy`
+- `TaskProxy` is a `*skipcap.TaskProxy`
   (`Type`, `Host`, `Port`, `Login`, `Password`) and no longer a string. It is a
   field of `RecaptchaV2Task` and `TurnstileTask`; `RecaptchaV3Task` has no
   proxy. A wrong type, a port outside 1–65535 or a login without a password is

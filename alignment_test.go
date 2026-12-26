@@ -46,6 +46,7 @@ func TestSolveTimeoutNeedsStatusAndCode(t *testing.T) {
 	for _, a := range []answer{
 		respond(504, `{"task_id":"`+testTask+`","error":{"code":"internal_error","message":"x"}}`),
 		respond(500, `{"task_id":"`+testTask+`","error":{"code":"solve_timeout","message":"x"}}`),
+		respond(504, `{"error":{"code":"solve_timeout","message":"not ready"}}`),
 	} {
 		api := newAPI(t, a, completed("token"))
 		_, err := api.client(WithIdempotency(false)).RecaptchaV2(context.Background(), v2Site)
@@ -86,6 +87,7 @@ func TestInvalidArgumentsFailBeforeAnyRequest(t *testing.T) {
 	ctx := context.Background()
 	calls := []func() error{
 		func() error { _, err := c.Result(ctx, testTask, 61*time.Second); return err },
+		func() error { _, err := c.Result(ctx, testTask, 1500*time.Millisecond); return err },
 		func() error { _, err := c.Result(ctx, testTask, -time.Second); return err },
 		func() error { _, err := c.RecaptchaV2(ctx, v2Site, WithAttempts(0)); return err },
 		func() error {
@@ -93,6 +95,7 @@ func TestInvalidArgumentsFailBeforeAnyRequest(t *testing.T) {
 			return err
 		},
 		func() error { _, err := c.Submit(ctx, GridTask{}); return err },
+		func() error { _, err := c.Grid(ctx, GridTask{ImageBase64: "AAAA", Instructions: " \t\n"}); return err },
 		func() error { _, err := c.Text(ctx, TextTask{Text: "2 + 2"}, WithAPIKey("")); return err },
 		func() error { _, err := c.Wait(ctx, testTask, -time.Second); return err },
 		func() error { return c.Report(ctx, testTask, "fine") },

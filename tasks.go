@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 )
 
 // Task is a task for Solve and Submit: ImageTask, TextTask, GridTask,
@@ -100,7 +101,7 @@ type GridTask struct {
 	Image       []byte
 	ImagePath   string
 	ImageBase64 string
-	// Instructions: what to select, such as "Select all images with a bus".
+	// Instructions: what to select, such as "Select all images with a bus" (required).
 	Instructions string
 	Rows         int
 	Cols         int
@@ -238,6 +239,9 @@ func (t TextTask) encode() ([]byte, error) {
 }
 
 func (t GridTask) encode() ([]byte, error) {
+	if strings.TrimSpace(t.Instructions) == "" {
+		return nil, errors.New("skipcap: GridTask.Instructions must not be empty")
+	}
 	image, err := encodeImage(t.Image, t.ImagePath, t.ImageBase64)
 	if err != nil {
 		return nil, err

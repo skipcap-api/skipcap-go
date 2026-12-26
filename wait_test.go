@@ -243,8 +243,10 @@ func TestResultLooksOnce(t *testing.T) {
 	if calls[0].query.Has("wait") || calls[1].query.Get("wait") != "30" {
 		t.Fatalf("queries %v %v", calls[0].query, calls[1].query)
 	}
-	if _, err := client.Result(context.Background(), testTask, 61*time.Second); err == nil {
-		t.Fatal("wait above 60 s must be refused")
+	for _, badWait := range []time.Duration{61 * time.Second, 500 * time.Millisecond, 1500 * time.Millisecond} {
+		if _, err := client.Result(context.Background(), testTask, badWait); err == nil {
+			t.Fatalf("wait %v must be refused", badWait)
+		}
 	}
 	if len(api.all()) != 2 {
 		t.Fatal("a refused wait must not be sent")

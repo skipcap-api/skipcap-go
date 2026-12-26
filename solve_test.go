@@ -42,7 +42,7 @@ func TestCompletedInOneRequest(t *testing.T) {
 	if !uuidV4.MatchString(h.Get("Idempotency-Key")) {
 		t.Fatalf("Idempotency-Key %q", h.Get("Idempotency-Key"))
 	}
-	if h.Get("User-Agent") != "skipcap-go/0.1.0" || h.Get("Authorization") != "Bearer "+testKey ||
+	if h.Get("User-Agent") != "skipcap-go/0.1.1" || h.Get("Authorization") != "Bearer "+testKey ||
 		h.Get("X-Request-ID") != "" || h.Get("Content-Type") != "application/json" {
 		t.Fatalf("headers %v", h)
 	}
@@ -303,14 +303,16 @@ func TestImagePathAndExactlyOneSource(t *testing.T) {
 	for _, task := range []Task{
 		ImageTask{},
 		ImageTask{ImagePath: path, ImageBase64: "AAAA"},
-		GridTask{Image: []byte("x"), ImageBase64: "AAAA"},
+		GridTask{Image: []byte("x"), ImageBase64: "AAAA", Instructions: "cars"},
+		GridTask{ImagePath: filepath.Join(t.TempDir(), "missing.png")},
+		GridTask{ImageBase64: "AAAA", Instructions: "   \t\n"},
 	} {
 		if _, err := api.client().Solve(context.Background(), task); err == nil {
-			t.Fatalf("%T: no error for a wrong image source", task)
+			t.Fatalf("%T: no error for a wrong task", task)
 		}
 	}
 	if len(api.all()) != 1 {
-		t.Fatal("a task with a wrong image source must not be sent")
+		t.Fatal("a wrong task must not be sent")
 	}
 }
 

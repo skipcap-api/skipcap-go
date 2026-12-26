@@ -76,7 +76,7 @@ func TestBillingUnknownReasonIsKept(t *testing.T) {
 }
 
 func TestBillingAbsent(t *testing.T) {
-	sol, err := solveBilling(t, completed("tok"))
+	sol, err := solveBilling(t, respond(200, fmt.Sprintf(`{"task_id":%q,"status":"completed","answer":"tok"}`, testTask)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,6 +86,25 @@ func TestBillingAbsent(t *testing.T) {
 	if got := failedBilling(t, failedCode("proxy_unreachable", "ERROR_BAD_PROXY")); got != nil {
 		t.Fatalf("billing %+v", got)
 	}
+}
+
+func pageFailed(billing string) answer {
+	return respond(200, fmt.Sprintf(`{"task_id":%q,"status":"failed",`+
+		`"error":{"code":"solver_error","message":"ERROR_TURNSTILE_PARAMS"},"billing":%s}`, testTask, billing))
+}
+
+func TestBillingOfFreePageFailure(t *testing.T) {
+	_, err := solveBilling(t, pageFailed(`{"charged":false,"reason":"client_page_failure"}`))
+	e := skipcapError(t, err, KindTaskFailed)
+	if e.Code != CodeErrorTurnstileParams {
+		t.Fatalf("code %q", e.Code)
+	}
+	wantBilling(t, e.Billing, Billing{Charged: false, Reason: "client_page_failure"})
+}
+
+func TestBillingOfPageFailureOverLimit(t *testing.T) {
+	got := failedBilling(t, pageFailed(`{"charged":true,"reason":"client_page_failure_limit"}`))
+	wantBilling(t, got, Billing{Charged: true, Reason: "client_page_failure_limit"})
 }
 
 func TestBillingMalformed(t *testing.T) {

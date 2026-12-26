@@ -46,7 +46,7 @@ type answer struct {
 func respond(status int, body string) answer { return answer{status: status, body: body} }
 
 func completed(answerText string) answer {
-	return respond(200, fmt.Sprintf(`{"task_id":%q,"status":"completed","answer":%q}`, testTask, answerText))
+	return respond(200, fmt.Sprintf(`{"task_id":%q,"status":"completed","answer":%q,"metadata":{"solve_time_ms":210},"billing":{"charged":true}}`, testTask, answerText))
 }
 
 func completedWith(answerText, metadata string) answer {

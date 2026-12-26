@@ -95,6 +95,7 @@ fmt.Println(solution.Answer) // "4"
 
 ### Image grid
 
+`Instructions` is required and describes what to select (up to 140 characters).
 The answer lists the tiles to select, such as `click:1/4/7`, or is
 `click:none`.
 

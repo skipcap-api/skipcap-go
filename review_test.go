@@ -397,3 +397,69 @@ func TestShortKeyDoesNotTouchTaskIDs(t *testing.T) {
 		t.Fatalf("message %q, body %s", e.Message, e.Body)
 	}
 }
+
+func TestRedactJSONEscapedSecrets(t *testing.T) {
+	specialKey := `sk_"special"\\&<>secret`
+	proxy := &TaskProxy{Type: "http", Host: "203.0.113.7", Port: 8080, Login: `user"\\&<>1`, Password: `pass"\\&<>1`}
+	s := &settings{apiKey: specialKey, taskProxy: proxy}
+
+	nested := []byte(`{"task_id":"task-sk_\"special\"\\\\\u0026\u003c\u003esecret",` +
+		`"error":{"code":"invalid_proxy","message":"bad \"sk_\"special\"\\\\\u0026\u003c\u003esecret\" and user\"\\\\\u0026\u003c\u003e1:pass\"\\\\\u0026\u003c\u003e1"},` +
+		`"trace":["ok","sk_\"special\"\\\\\u0026\u003c\u003esecret"]}`)
+	got := s.redact(nested)
+	var decoded struct {
+		TaskID string `json:"task_id"`
+		Error  struct {
+			Message string `json:"message"`
+		} `json:"error"`
+		Trace []string `json:"trace"`
+	}
+	if err := json.Unmarshal(got, &decoded); err != nil {
+		t.Fatalf("invalid redacted JSON %s: %v", got, err)
+	}
+	if decoded.TaskID != `task-`+specialKey {
+		t.Fatalf("task_id modified: %q", decoded.TaskID)
+	}
+	if len(decoded.Trace) != 2 || decoded.Trace[0] != "ok" {
+		t.Fatalf("unexpected trace: %v", decoded.Trace)
+	}
+	for _, field := range []string{decoded.Error.Message, decoded.Trace[1]} {
+		if !strings.Contains(field, redacted) {
+			t.Fatalf("field %q lacks redacted marker", field)
+		}
+		for _, secret := range []string{specialKey, proxy.Login, proxy.Password} {
+			if strings.Contains(field, secret) {
+				t.Fatalf("field %q still contains %q", field, secret)
+			}
+		}
+	}
+	var rawFields map[string]json.RawMessage
+	if err := json.Unmarshal(got, &rawFields); err != nil {
+		t.Fatalf("invalid redacted JSON %s: %v", got, err)
+	}
+	for _, escaped := range []string{`\u0026`, `\u003c`, `\u003e`} {
+		if bytes.Contains(rawFields["error"], []byte(escaped)) || bytes.Contains(rawFields["trace"], []byte(escaped)) {
+			t.Fatalf("redacted fields still contain escaped secret fragment %s: error=%s trace=%s", escaped, rawFields["error"], rawFields["trace"])
+		}
+	}
+
+	// Top-level JSON array and JSON string.
+	if out := string(s.redact([]byte(`["sk_\"special\"\\\\\u0026\u003c\u003esecret"]`))); out != `["[redacted]"]` {
+		t.Fatalf("array redact got %s", out)
+	}
+	if out := string(s.redact([]byte(`"sk_\"special\"\\\\\u0026\u003c\u003esecret"`))); out != `"[redacted]"` {
+		t.Fatalf("string redact got %s", out)
+	}
+
+	// Invalid / truncated JSON must fall back to plain-text replacement and never return unredacted text.
+	plainSecret := "sk_plain_9f8e7d6c5b4a"
+	sPlain := &settings{apiKey: plainSecret}
+	truncated := []byte(`{"error":{"message":"` + plainSecret)
+	if out := string(sPlain.redact(truncated)); strings.Contains(out, plainSecret) || !strings.Contains(out, redacted) {
+		t.Fatalf("truncated JSON not redacted: %q", out)
+	}
+	scalarPrefix := []byte(`123 ` + plainSecret)
+	if out := string(sPlain.redact(scalarPrefix)); strings.Contains(out, plainSecret) || !strings.Contains(out, redacted) {
+		t.Fatalf("scalar-prefixed text not redacted: %q", out)
+	}
+}

@@ -24,7 +24,7 @@ import (
 )
 
 // Version of this package.
-const Version = "0.1.0"
+const Version = "0.1.1"
 
 const (
 	minLongRequest = 10 * time.Second
@@ -199,7 +199,9 @@ func NewClient(opts ...Option) (*Client, error) {
 		s.baseURL = defaultBaseURL
 	}
 	for _, opt := range opts {
-		opt(&s)
+		if opt != nil {
+			opt(&s)
+		}
 	}
 	if s.idempotencyKey != "" {
 		return nil, errors.New("skipcap: WithIdempotencyKey is an option of one call, not of NewClient")
@@ -271,7 +273,9 @@ func sleep(ctx context.Context, d time.Duration) error {
 func (c *Client) settings(opts []Option) (settings, error) {
 	s := c.s
 	for _, opt := range opts {
-		opt(&s)
+		if opt != nil {
+			opt(&s)
+		}
 	}
 	if err := s.check(); err != nil {
 		return settings{}, err
