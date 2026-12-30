@@ -42,7 +42,7 @@ func TestCompletedInOneRequest(t *testing.T) {
 	if !uuidV4.MatchString(h.Get("Idempotency-Key")) {
 		t.Fatalf("Idempotency-Key %q", h.Get("Idempotency-Key"))
 	}
-	if h.Get("User-Agent") != "skipcap-go/0.1.1" || h.Get("Authorization") != "Bearer "+testKey ||
+	if h.Get("User-Agent") != "skipcap-go/0.2.0" || h.Get("Authorization") != "Bearer "+testKey ||
 		h.Get("X-Request-ID") != "" || h.Get("Content-Type") != "application/json" {
 		t.Fatalf("headers %v", h)
 	}

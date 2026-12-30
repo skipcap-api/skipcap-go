@@ -10,7 +10,7 @@ import (
 )
 
 // Task is a task for Solve and Submit: ImageTask, TextTask, GridTask,
-// RecaptchaV2Task, RecaptchaV3Task or TurnstileTask.
+// RecaptchaV2Task, RecaptchaV3Task, TurnstileTask or AwsWafTask.
 type Task interface {
 	// encode returns the JSON body of POST /api/solve and /api/submit.
 	encode() ([]byte, error)
@@ -147,20 +147,42 @@ type TurnstileTask struct {
 	TaskProxy *TaskProxy
 }
 
+// AwsWafTask gets an AWS WAF token. WebsiteURL and TaskProxy are required.
+// Key, IV and Context are optional challenge parameters: pass all three
+// together or omit all three. When Key, IV and Context are set, the task is
+// valid for one attempt only and is never sent twice. Unlike Turnstile,
+// UserAgent is applied when obtaining the token; the effective User-Agent is
+// returned in Solution.UserAgent.
+type AwsWafTask struct {
+	WebsiteURL      string
+	TaskProxy       *TaskProxy
+	Key             string
+	IV              string
+	Context         string
+	ChallengeScript string
+	CaptchaScript   string
+	UserAgent       string
+}
+
 type wireOptions struct {
-	CaseSensitive bool       `json:"case_sensitive,omitempty"`
-	Numeric       int        `json:"numeric,omitempty"`
-	Phrase        bool       `json:"phrase,omitempty"`
-	Calc          bool       `json:"calc,omitempty"`
-	Instructions  string     `json:"instructions,omitempty"`
-	Language      string     `json:"language,omitempty"`
-	Rows          int        `json:"rows,omitempty"`
-	Cols          int        `json:"cols,omitempty"`
-	Action        string     `json:"action,omitempty"`
-	Data          string     `json:"data,omitempty"`
-	PageData      string     `json:"page_data,omitempty"`
-	UserAgent     string     `json:"user_agent,omitempty"`
-	Proxy         *proxyWire `json:"proxy,omitempty"`
+	CaseSensitive   bool       `json:"case_sensitive,omitempty"`
+	Numeric         int        `json:"numeric,omitempty"`
+	Phrase          bool       `json:"phrase,omitempty"`
+	Calc            bool       `json:"calc,omitempty"`
+	Instructions    string     `json:"instructions,omitempty"`
+	Language        string     `json:"language,omitempty"`
+	Rows            int        `json:"rows,omitempty"`
+	Cols            int        `json:"cols,omitempty"`
+	Action          string     `json:"action,omitempty"`
+	Data            string     `json:"data,omitempty"`
+	PageData        string     `json:"page_data,omitempty"`
+	Key             string     `json:"key,omitempty"`
+	IV              string     `json:"iv,omitempty"`
+	Context         string     `json:"context,omitempty"`
+	ChallengeScript string     `json:"challenge_script,omitempty"`
+	CaptchaScript   string     `json:"captcha_script,omitempty"`
+	UserAgent       string     `json:"user_agent,omitempty"`
+	Proxy           *proxyWire `json:"proxy,omitempty"`
 }
 
 type imageWire struct {
@@ -180,6 +202,12 @@ type siteWire struct {
 	SiteKey string       `json:"site_key"`
 	PageURL string       `json:"page_url"`
 	Options *wireOptions `json:"options,omitempty"`
+}
+
+type awsWafWire struct {
+	Type       string       `json:"type"`
+	WebsiteURL string       `json:"website_url"`
+	Options    *wireOptions `json:"options,omitempty"`
 }
 
 func optional(options wireOptions) *wireOptions {
@@ -295,12 +323,52 @@ func (t TurnstileTask) encode() ([]byte, error) {
 	})
 }
 
+func (t AwsWafTask) encode() ([]byte, error) {
+	websiteURL := strings.TrimSpace(t.WebsiteURL)
+	if websiteURL == "" {
+		return nil, errors.New("skipcap: AwsWafTask.WebsiteURL must not be empty")
+	}
+	if t.TaskProxy == nil {
+		return nil, errors.New("skipcap: AwsWafTask.TaskProxy is required")
+	}
+	proxy, err := t.TaskProxy.wire()
+	if err != nil {
+		return nil, err
+	}
+	key := strings.TrimSpace(t.Key)
+	iv := strings.TrimSpace(t.IV)
+	context := strings.TrimSpace(t.Context)
+	set := 0
+	for _, value := range []string{key, iv, context} {
+		if value != "" {
+			set++
+		}
+	}
+	if set != 0 && set != 3 {
+		return nil, errors.New("skipcap: AwsWafTask Key, IV and Context must all be set or all be empty")
+	}
+	return json.Marshal(awsWafWire{
+		Type:       "aws_waf",
+		WebsiteURL: websiteURL,
+		Options: optional(wireOptions{
+			Proxy:           proxy,
+			Key:             key,
+			IV:              iv,
+			Context:         context,
+			ChallengeScript: strings.TrimSpace(t.ChallengeScript),
+			CaptchaScript:   strings.TrimSpace(t.CaptchaScript),
+			UserAgent:       strings.TrimSpace(t.UserAgent),
+		}),
+	})
+}
+
 func (ImageTask) quick() bool       { return true }
 func (TextTask) quick() bool        { return true }
 func (GridTask) quick() bool        { return true }
 func (RecaptchaV2Task) quick() bool { return false }
 func (RecaptchaV3Task) quick() bool { return false }
 func (TurnstileTask) quick() bool   { return false }
+func (AwsWafTask) quick() bool      { return false }
 
 func (ImageTask) resendable() bool       { return true }
 func (TextTask) resendable() bool        { return true }
@@ -311,9 +379,17 @@ func (RecaptchaV3Task) resendable() bool { return true }
 // The parameters of a challenge page are valid for one attempt only.
 func (t TurnstileTask) resendable() bool { return t.PageData == "" }
 
+// Challenge parameters (Key, IV, Context) are valid for one attempt only.
+func (t AwsWafTask) resendable() bool {
+	return strings.TrimSpace(t.Key) == "" &&
+		strings.TrimSpace(t.IV) == "" &&
+		strings.TrimSpace(t.Context) == ""
+}
+
 func (ImageTask) proxy() *TaskProxy         { return nil }
 func (TextTask) proxy() *TaskProxy          { return nil }
 func (GridTask) proxy() *TaskProxy          { return nil }
 func (t RecaptchaV2Task) proxy() *TaskProxy { return t.TaskProxy }
 func (RecaptchaV3Task) proxy() *TaskProxy   { return nil }
 func (t TurnstileTask) proxy() *TaskProxy   { return t.TaskProxy }
+func (t AwsWafTask) proxy() *TaskProxy      { return t.TaskProxy }

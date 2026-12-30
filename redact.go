@@ -60,6 +60,12 @@ func (t RecaptchaV2Task) describe() string {
 		"TaskProxy", t.TaskProxy.summary())
 }
 
+func (t AwsWafTask) describe() string {
+	return describe("AwsWafTask", "WebsiteURL", quoted(t.WebsiteURL),
+		"Key", hidden(t.Key != ""), "IV", hidden(t.IV != ""), "Context", hidden(t.Context != ""),
+		"TaskProxy", t.TaskProxy.summary())
+}
+
 func (p *TaskProxy) summary() string {
 	if p == nil {
 		return ""
@@ -80,6 +86,7 @@ func (c Client) describe() string {
 func (t ImageTask) Format(f fmt.State, _ rune)       { fmt.Fprint(f, t.describe()) }
 func (t GridTask) Format(f fmt.State, _ rune)        { fmt.Fprint(f, t.describe()) }
 func (t TurnstileTask) Format(f fmt.State, _ rune)   { fmt.Fprint(f, t.describe()) }
+func (t AwsWafTask) Format(f fmt.State, _ rune)      { fmt.Fprint(f, t.describe()) }
 func (t RecaptchaV2Task) Format(f fmt.State, _ rune) { fmt.Fprint(f, t.describe()) }
 func (p TaskProxy) Format(f fmt.State, _ rune)       { fmt.Fprint(f, p.summary()) }
 func (s Solution) Format(f fmt.State, _ rune)        { fmt.Fprint(f, s.describe()) }
@@ -89,6 +96,7 @@ func (e Error) Format(f fmt.State, _ rune)           { fmt.Fprint(f, e.Error()) 
 func (t ImageTask) LogValue() slog.Value       { return slog.StringValue(t.describe()) }
 func (t GridTask) LogValue() slog.Value        { return slog.StringValue(t.describe()) }
 func (t TurnstileTask) LogValue() slog.Value   { return slog.StringValue(t.describe()) }
+func (t AwsWafTask) LogValue() slog.Value      { return slog.StringValue(t.describe()) }
 func (t RecaptchaV2Task) LogValue() slog.Value { return slog.StringValue(t.describe()) }
 func (p TaskProxy) LogValue() slog.Value       { return slog.StringValue(p.summary()) }
 func (s Solution) LogValue() slog.Value        { return slog.StringValue(s.describe()) }

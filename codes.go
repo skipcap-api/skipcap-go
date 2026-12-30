@@ -28,6 +28,7 @@ const (
 	CodeMissingTurnstileParams        = "missing_turnstile_params"
 	CodeInvalidTurnstileParams        = "invalid_turnstile_params"
 	CodeForbiddenTurnstileDestination = "forbidden_turnstile_destination"
+	CodeInvalidParams                 = "invalid_params"
 	CodeInvalidProxy                  = "invalid_proxy"
 	CodeMissingTaskID                 = "missing_task_id"
 	CodeInvalidWait                   = "invalid_wait"
@@ -63,6 +64,7 @@ const (
 	CodeSolverNotConfigured    = "solver_not_configured"
 	CodeRecaptchaNotConfigured = "recaptcha_not_configured"
 	CodeTurnstileNotConfigured = "turnstile_not_configured"
+	CodeAwsWafNotConfigured    = "aws_waf_not_configured"
 	CodeErrorNoSlotAvailable   = "ERROR_NO_SLOT_AVAILABLE"
 	CodeErrorInternalError     = "ERROR_INTERNAL_ERROR"
 )

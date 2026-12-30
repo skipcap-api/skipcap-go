@@ -167,7 +167,7 @@ const minSecret = 8
 // the API sent back. The task_id field is kept as is; the client never acts
 // on this copy.
 func (s *settings) redact(text []byte) []byte {
-	if len(s.secrets()) == 0 {
+	if len(s.secrets()) == 0 && len(s.exactFieldSecrets()) == 0 {
 		return text
 	}
 	clean, changed, ok := s.redactJSONValue(text, true)
@@ -178,6 +178,22 @@ func (s *settings) redact(text []byte) []byte {
 		return text
 	}
 	return clean
+}
+
+func isSensitiveCredentialField(name string) bool {
+	switch strings.ToLower(name) {
+	case "password", "proxy_password", "proxypassword", "login", "proxy_login", "proxylogin":
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *settings) exactFieldSecrets() []string {
+	if p := s.taskProxy; p != nil && p.Login != "" && p.Password != "" {
+		return []string{p.Password, p.Login}
+	}
+	return nil
 }
 
 func (s *settings) redactJSONValue(raw json.RawMessage, skipTaskID bool) (json.RawMessage, bool, bool) {
@@ -192,9 +208,30 @@ func (s *settings) redactJSONValue(raw json.RawMessage, skipTaskID bool) (json.R
 			return nil, false, false
 		}
 		changed := false
+		exact := s.exactFieldSecrets()
 		for name, value := range fields {
 			if skipTaskID && name == "task_id" {
 				continue
+			}
+			if isSensitiveCredentialField(name) && len(exact) > 0 {
+				var str string
+				if json.Unmarshal(bytes.TrimSpace(value), &str) == nil {
+					matched := false
+					for _, secret := range exact {
+						if str == secret {
+							matched = true
+							break
+						}
+					}
+					if matched {
+						encoded, err := json.Marshal(redacted)
+						if err != nil {
+							return nil, false, false
+						}
+						fields[name], changed = encoded, true
+						continue
+					}
+				}
 			}
 			clean, childChanged, ok := s.redactJSONValue(value, false)
 			if !ok {

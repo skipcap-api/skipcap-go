@@ -103,6 +103,11 @@ func (c *Client) Turnstile(ctx context.Context, task TurnstileTask, opts ...Opti
 	return c.Solve(ctx, task, opts...)
 }
 
+// AwsWaf gets an AWS WAF token.
+func (c *Client) AwsWaf(ctx context.Context, task AwsWafTask, opts ...Option) (*Solution, error) {
+	return c.Solve(ctx, task, opts...)
+}
+
 // Submit creates a task and returns its task ID at once. Collect the answer
 // with Wait or Result.
 func (c *Client) Submit(ctx context.Context, task Task, opts ...Option) (string, error) {

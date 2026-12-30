@@ -1,8 +1,8 @@
 # SkipCap for Go
 
 The official Go client of the [SkipCap](https://skipcap.io) API: image and
-text CAPTCHAs, image grids, reCAPTCHA v2 and v3, Cloudflare Turnstile and the
-Cloudflare challenge page.
+text CAPTCHAs, image grids, reCAPTCHA v2 and v3, Cloudflare Turnstile, the
+Cloudflare challenge page and AWS WAF.
 
 - One call per CAPTCHA, no polling loop to write.
 - Typed results and one error type with stable codes.
@@ -155,9 +155,8 @@ fmt.Println(solution.Answer)
 error returned before anything is sent. The API refuses a proxy it cannot use
 with `KindInvalidRequest` and code `CodeInvalidProxy`; if the proxy does not
 work for the task, the task fails with `KindTaskFailed` and code
-`CodeProxyUnreachable` and the SDK does not resubmit it. Such a task is free while both limits hold: up to 5 times
-per proxy (its host and port) and up to 20 times per account in 24 hours; the
-`Billing` field of the error says whether it was charged. `TaskProxy` is a
+`CodeProxyUnreachable` and the SDK does not resubmit it. Check the
+`Billing` field of the error (`Charged` and `Reason`) to see whether it was charged. `TaskProxy` is a
 parameter of the task; the connection of the client itself is set with your
 own `*http.Client` (see [Configuration](#configuration)).
 
@@ -224,6 +223,33 @@ fmt.Println(solution.Answer, solution.UserAgent)
 The parameters of a challenge page are good for one try: the client never
 sends such a task twice.
 
+### AWS WAF
+
+`WebsiteURL` and `TaskProxy` are required. Optional challenge parameters
+(`Key`, `IV` and `Context`) must all be provided together or all omitted; when
+set, a failed task is never retried as a new task (transport retries for the
+initial request reuse the same `Idempotency-Key` so at most one task is
+created). `ChallengeScript`, `CaptchaScript` and `UserAgent` are optional.
+Unlike Turnstile, `UserAgent` is applied when obtaining the token; use
+`solution.UserAgent` for the effective User-Agent.
+
+```go
+solution, err := client.AwsWaf(ctx, skipcap.AwsWafTask{
+	WebsiteURL: "https://example.com/",
+	TaskProxy: &skipcap.TaskProxy{
+		Type:     "http",
+		Host:     "203.0.113.7",
+		Port:     8080,
+		Login:    "user",
+		Password: "pass",
+	},
+})
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(solution.Answer, solution.UserAgent)
+```
+
 ### Any kind
 
 `Solve` takes a task of any kind; the methods above call it.
@@ -247,7 +273,7 @@ fmt.Println(
 	solution.TaskID,    // the task ID, for Report
 	solution.Answer,    // the text, the tiles or the token
 	solution.SolveTime, // how long solving took, 0 when unknown
-	solution.UserAgent, // Turnstile: the User-Agent to use with the token
+	solution.UserAgent, // Turnstile and AWS WAF: the User-Agent to use with the token
 	solution.RequestID, // the X-Request-ID; quote it when you contact support
 	solution.Metadata,  // every metadata field of the answer, as sent
 	solution.Billing,   // whether the task was charged; nil when the API did not say
@@ -511,7 +537,7 @@ fmt.Println(client)
 | `LongRequest` | 75 s | one `Solve` request, or `Result` with a wait; at least 10 s |
 | `Request` | 30 s | every other request |
 | `ImageDeadline` | 70 s | a whole `Solve` of an image, text or grid task |
-| `TokenDeadline` | 300 s | a whole `Solve` of a reCAPTCHA or Turnstile task, and `Wait` with interval 0 |
+| `TokenDeadline` | 300 s | a whole `Solve` of a reCAPTCHA, Turnstile or AWS WAF task, and `Wait` with interval 0 |
 | `PollDeadline` | 180 s | a whole `Wait` with an interval |
 
 Keep `LongRequest` at 65–75 s: the API holds such a request for up to 60 s.
