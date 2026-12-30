@@ -10,7 +10,7 @@ import (
 )
 
 // Task is a task for Solve and Submit: ImageTask, TextTask, GridTask,
-// RecaptchaV2Task, RecaptchaV3Task, TurnstileTask or AwsWafTask.
+// RecaptchaV2Task, RecaptchaV3Task, TurnstileTask, AwsWafTask or HCaptchaTask.
 type Task interface {
 	// encode returns the JSON body of POST /api/solve and /api/submit.
 	encode() ([]byte, error)
@@ -164,25 +164,58 @@ type AwsWafTask struct {
 	UserAgent       string
 }
 
+// HCaptchaEnterprisePayload holds optional hCaptcha Enterprise parameters.
+// Passing a non-nil payload on HCaptchaTask enables Enterprise mode; RqData is
+// optional.
+type HCaptchaEnterprisePayload struct {
+	RqData string
+}
+
+// HCaptchaTask gets an hCaptcha token for a standard, invisible or Enterprise
+// widget. SiteKey (a UUID) and WebsiteURL are required; hash fragments in
+// WebsiteURL are ignored by the API. TaskProxy is optional: without it the
+// token is obtained directly; passing one is recommended for Enterprise rqdata
+// tasks. Passing EnterprisePayload enables Enterprise mode. UserAgent is
+// applied when obtaining the token; the effective User-Agent is returned in
+// Solution.UserAgent.
+type HCaptchaTask struct {
+	SiteKey            string
+	WebsiteURL         string
+	TaskProxy          *TaskProxy
+	IsInvisible        bool
+	EnterprisePayload  *HCaptchaEnterprisePayload
+	Domain             string
+	UserAgent          string
+	FallbackToActualUA *bool
+}
+
+type hcaptchaEnterprisePayloadWire struct {
+	RqData string `json:"rqdata,omitempty"`
+}
+
 type wireOptions struct {
-	CaseSensitive   bool       `json:"case_sensitive,omitempty"`
-	Numeric         int        `json:"numeric,omitempty"`
-	Phrase          bool       `json:"phrase,omitempty"`
-	Calc            bool       `json:"calc,omitempty"`
-	Instructions    string     `json:"instructions,omitempty"`
-	Language        string     `json:"language,omitempty"`
-	Rows            int        `json:"rows,omitempty"`
-	Cols            int        `json:"cols,omitempty"`
-	Action          string     `json:"action,omitempty"`
-	Data            string     `json:"data,omitempty"`
-	PageData        string     `json:"page_data,omitempty"`
-	Key             string     `json:"key,omitempty"`
-	IV              string     `json:"iv,omitempty"`
-	Context         string     `json:"context,omitempty"`
-	ChallengeScript string     `json:"challenge_script,omitempty"`
-	CaptchaScript   string     `json:"captcha_script,omitempty"`
-	UserAgent       string     `json:"user_agent,omitempty"`
-	Proxy           *proxyWire `json:"proxy,omitempty"`
+	CaseSensitive      bool                           `json:"case_sensitive,omitempty"`
+	Numeric            int                            `json:"numeric,omitempty"`
+	Phrase             bool                           `json:"phrase,omitempty"`
+	Calc               bool                           `json:"calc,omitempty"`
+	Instructions       string                         `json:"instructions,omitempty"`
+	Language           string                         `json:"language,omitempty"`
+	Rows               int                            `json:"rows,omitempty"`
+	Cols               int                            `json:"cols,omitempty"`
+	Action             string                         `json:"action,omitempty"`
+	Data               string                         `json:"data,omitempty"`
+	PageData           string                         `json:"page_data,omitempty"`
+	Key                string                         `json:"key,omitempty"`
+	IV                 string                         `json:"iv,omitempty"`
+	Context            string                         `json:"context,omitempty"`
+	ChallengeScript    string                         `json:"challenge_script,omitempty"`
+	CaptchaScript      string                         `json:"captcha_script,omitempty"`
+	IsInvisible        bool                           `json:"is_invisible,omitempty"`
+	EnterprisePayload  *hcaptchaEnterprisePayloadWire `json:"enterprise_payload,omitempty"`
+	Domain             string                         `json:"domain,omitempty"`
+	UserAgent          string                         `json:"user_agent,omitempty"`
+	FallbackToActualUA *bool                          `json:"fallback_to_actual_ua,omitempty"`
+	Proxy              *proxyWire                     `json:"proxy,omitempty"`
 }
 
 type imageWire struct {
@@ -206,6 +239,13 @@ type siteWire struct {
 
 type awsWafWire struct {
 	Type       string       `json:"type"`
+	WebsiteURL string       `json:"website_url"`
+	Options    *wireOptions `json:"options,omitempty"`
+}
+
+type hcaptchaWire struct {
+	Type       string       `json:"type"`
+	SiteKey    string       `json:"site_key"`
 	WebsiteURL string       `json:"website_url"`
 	Options    *wireOptions `json:"options,omitempty"`
 }
@@ -362,6 +402,40 @@ func (t AwsWafTask) encode() ([]byte, error) {
 	})
 }
 
+func (t HCaptchaTask) encode() ([]byte, error) {
+	siteKey := strings.TrimSpace(t.SiteKey)
+	if siteKey == "" {
+		return nil, errors.New("skipcap: HCaptchaTask.SiteKey must not be empty")
+	}
+	websiteURL := strings.TrimSpace(t.WebsiteURL)
+	if websiteURL == "" {
+		return nil, errors.New("skipcap: HCaptchaTask.WebsiteURL must not be empty")
+	}
+	proxy, err := t.TaskProxy.wire()
+	if err != nil {
+		return nil, err
+	}
+	var enterprise *hcaptchaEnterprisePayloadWire
+	if t.EnterprisePayload != nil {
+		enterprise = &hcaptchaEnterprisePayloadWire{
+			RqData: strings.TrimSpace(t.EnterprisePayload.RqData),
+		}
+	}
+	return json.Marshal(hcaptchaWire{
+		Type:       "hcaptcha",
+		SiteKey:    siteKey,
+		WebsiteURL: websiteURL,
+		Options: optional(wireOptions{
+			Proxy:              proxy,
+			IsInvisible:        t.IsInvisible,
+			EnterprisePayload:  enterprise,
+			Domain:             strings.TrimSpace(t.Domain),
+			UserAgent:          strings.TrimSpace(t.UserAgent),
+			FallbackToActualUA: t.FallbackToActualUA,
+		}),
+	})
+}
+
 func (ImageTask) quick() bool       { return true }
 func (TextTask) quick() bool        { return true }
 func (GridTask) quick() bool        { return true }
@@ -369,6 +443,7 @@ func (RecaptchaV2Task) quick() bool { return false }
 func (RecaptchaV3Task) quick() bool { return false }
 func (TurnstileTask) quick() bool   { return false }
 func (AwsWafTask) quick() bool      { return false }
+func (HCaptchaTask) quick() bool    { return false }
 
 func (ImageTask) resendable() bool       { return true }
 func (TextTask) resendable() bool        { return true }
@@ -386,6 +461,8 @@ func (t AwsWafTask) resendable() bool {
 		strings.TrimSpace(t.Context) == ""
 }
 
+func (HCaptchaTask) resendable() bool { return true }
+
 func (ImageTask) proxy() *TaskProxy         { return nil }
 func (TextTask) proxy() *TaskProxy          { return nil }
 func (GridTask) proxy() *TaskProxy          { return nil }
@@ -393,3 +470,4 @@ func (t RecaptchaV2Task) proxy() *TaskProxy { return t.TaskProxy }
 func (RecaptchaV3Task) proxy() *TaskProxy   { return nil }
 func (t TurnstileTask) proxy() *TaskProxy   { return t.TaskProxy }
 func (t AwsWafTask) proxy() *TaskProxy      { return t.TaskProxy }
+func (t HCaptchaTask) proxy() *TaskProxy    { return t.TaskProxy }

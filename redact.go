@@ -66,6 +66,19 @@ func (t AwsWafTask) describe() string {
 		"TaskProxy", t.TaskProxy.summary())
 }
 
+func (p HCaptchaEnterprisePayload) describe() string {
+	return describe("HCaptchaEnterprisePayload", "RqData", hidden(strings.TrimSpace(p.RqData) != ""))
+}
+
+func (t HCaptchaTask) describe() string {
+	enterprise := ""
+	if t.EnterprisePayload != nil {
+		enterprise = t.EnterprisePayload.describe()
+	}
+	return describe("HCaptchaTask", "SiteKey", quoted(t.SiteKey), "WebsiteURL", quoted(t.WebsiteURL),
+		"EnterprisePayload", enterprise, "TaskProxy", t.TaskProxy.summary())
+}
+
 func (p *TaskProxy) summary() string {
 	if p == nil {
 		return ""
@@ -86,17 +99,21 @@ func (c Client) describe() string {
 func (t ImageTask) Format(f fmt.State, _ rune)       { fmt.Fprint(f, t.describe()) }
 func (t GridTask) Format(f fmt.State, _ rune)        { fmt.Fprint(f, t.describe()) }
 func (t TurnstileTask) Format(f fmt.State, _ rune)   { fmt.Fprint(f, t.describe()) }
-func (t AwsWafTask) Format(f fmt.State, _ rune)      { fmt.Fprint(f, t.describe()) }
-func (t RecaptchaV2Task) Format(f fmt.State, _ rune) { fmt.Fprint(f, t.describe()) }
-func (p TaskProxy) Format(f fmt.State, _ rune)       { fmt.Fprint(f, p.summary()) }
-func (s Solution) Format(f fmt.State, _ rune)        { fmt.Fprint(f, s.describe()) }
-func (c Client) Format(f fmt.State, _ rune)          { fmt.Fprint(f, c.describe()) }
-func (e Error) Format(f fmt.State, _ rune)           { fmt.Fprint(f, e.Error()) }
+func (t AwsWafTask) Format(f fmt.State, _ rune)                { fmt.Fprint(f, t.describe()) }
+func (p HCaptchaEnterprisePayload) Format(f fmt.State, _ rune) { fmt.Fprint(f, p.describe()) }
+func (t HCaptchaTask) Format(f fmt.State, _ rune)              { fmt.Fprint(f, t.describe()) }
+func (t RecaptchaV2Task) Format(f fmt.State, _ rune)           { fmt.Fprint(f, t.describe()) }
+func (p TaskProxy) Format(f fmt.State, _ rune)                 { fmt.Fprint(f, p.summary()) }
+func (s Solution) Format(f fmt.State, _ rune)                  { fmt.Fprint(f, s.describe()) }
+func (c Client) Format(f fmt.State, _ rune)                    { fmt.Fprint(f, c.describe()) }
+func (e Error) Format(f fmt.State, _ rune)                     { fmt.Fprint(f, e.Error()) }
 
-func (t ImageTask) LogValue() slog.Value       { return slog.StringValue(t.describe()) }
-func (t GridTask) LogValue() slog.Value        { return slog.StringValue(t.describe()) }
-func (t TurnstileTask) LogValue() slog.Value   { return slog.StringValue(t.describe()) }
-func (t AwsWafTask) LogValue() slog.Value      { return slog.StringValue(t.describe()) }
+func (t ImageTask) LogValue() slog.Value                 { return slog.StringValue(t.describe()) }
+func (t GridTask) LogValue() slog.Value                  { return slog.StringValue(t.describe()) }
+func (t TurnstileTask) LogValue() slog.Value             { return slog.StringValue(t.describe()) }
+func (t AwsWafTask) LogValue() slog.Value                { return slog.StringValue(t.describe()) }
+func (p HCaptchaEnterprisePayload) LogValue() slog.Value { return slog.StringValue(p.describe()) }
+func (t HCaptchaTask) LogValue() slog.Value              { return slog.StringValue(t.describe()) }
 func (t RecaptchaV2Task) LogValue() slog.Value { return slog.StringValue(t.describe()) }
 func (p TaskProxy) LogValue() slog.Value       { return slog.StringValue(p.summary()) }
 func (s Solution) LogValue() slog.Value        { return slog.StringValue(s.describe()) }

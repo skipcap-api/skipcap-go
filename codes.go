@@ -65,6 +65,7 @@ const (
 	CodeRecaptchaNotConfigured = "recaptcha_not_configured"
 	CodeTurnstileNotConfigured = "turnstile_not_configured"
 	CodeAwsWafNotConfigured    = "aws_waf_not_configured"
+	CodeHcaptchaNotConfigured  = "hcaptcha_not_configured"
 	CodeErrorNoSlotAvailable   = "ERROR_NO_SLOT_AVAILABLE"
 	CodeErrorInternalError     = "ERROR_INTERNAL_ERROR"
 )

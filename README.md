@@ -2,7 +2,7 @@
 
 The official Go client of the [SkipCap](https://skipcap.io) API: image and
 text CAPTCHAs, image grids, reCAPTCHA v2 and v3, Cloudflare Turnstile, the
-Cloudflare challenge page and AWS WAF.
+Cloudflare challenge page, AWS WAF and hCaptcha.
 
 - One call per CAPTCHA, no polling loop to write.
 - Typed results and one error type with stable codes.
@@ -250,6 +250,42 @@ if err != nil {
 fmt.Println(solution.Answer, solution.UserAgent)
 ```
 
+### hCaptcha
+
+`SiteKey` (a UUID) and `WebsiteURL` are required; hash fragments in
+`WebsiteURL` are ignored by the API. `TaskProxy` is optional: without it the
+token is obtained directly; passing one is recommended for Enterprise `rqdata`
+tasks. Set `IsInvisible` to `true` for invisible widgets. Pass an
+`HCaptchaEnterprisePayload` in `EnterprisePayload` to enable Enterprise mode
+(`RqData` is optional). `Domain`, `UserAgent` (applied when obtaining the
+token) and `FallbackToActualUA` (defaults to `true` on the API) are optional.
+Use `solution.UserAgent` for the effective User-Agent and `solution.RespKey`
+for the optional Enterprise response key.
+
+```go
+fallback := false
+solution, err := client.HCaptcha(ctx, skipcap.HCaptchaTask{
+	SiteKey:            "10000000-ffff-ffff-ffff-000000000001",
+	WebsiteURL:         "https://example.com/register",
+	IsInvisible:        true,
+	EnterprisePayload:  &skipcap.HCaptchaEnterprisePayload{RqData: "rqdata-value"},
+	Domain:             "hcaptcha.com",
+	UserAgent:          "Mozilla/5.0",
+	FallbackToActualUA: &fallback,
+	TaskProxy: &skipcap.TaskProxy{
+		Type:     "http",
+		Host:     "203.0.113.7",
+		Port:     8080,
+		Login:    "user",
+		Password: "pass",
+	},
+})
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(solution.Answer, solution.UserAgent, solution.RespKey)
+```
+
 ### Any kind
 
 `Solve` takes a task of any kind; the methods above call it.
@@ -273,7 +309,8 @@ fmt.Println(
 	solution.TaskID,    // the task ID, for Report
 	solution.Answer,    // the text, the tiles or the token
 	solution.SolveTime, // how long solving took, 0 when unknown
-	solution.UserAgent, // Turnstile and AWS WAF: the User-Agent to use with the token
+	solution.UserAgent, // Turnstile, AWS WAF and hCaptcha: the User-Agent to use with the token
+	solution.RespKey,   // hCaptcha Enterprise: optional response key returned with the token
 	solution.RequestID, // the X-Request-ID; quote it when you contact support
 	solution.Metadata,  // every metadata field of the answer, as sent
 	solution.Billing,   // whether the task was charged; nil when the API did not say
@@ -537,7 +574,7 @@ fmt.Println(client)
 | `LongRequest` | 75 s | one `Solve` request, or `Result` with a wait; at least 10 s |
 | `Request` | 30 s | every other request |
 | `ImageDeadline` | 70 s | a whole `Solve` of an image, text or grid task |
-| `TokenDeadline` | 300 s | a whole `Solve` of a reCAPTCHA, Turnstile or AWS WAF task, and `Wait` with interval 0 |
+| `TokenDeadline` | 300 s | a whole `Solve` of a reCAPTCHA, Turnstile, AWS WAF or hCaptcha task, and `Wait` with interval 0 |
 | `PollDeadline` | 180 s | a whole `Wait` with an interval |
 
 Keep `LongRequest` at 65–75 s: the API holds such a request for up to 60 s.

@@ -136,13 +136,16 @@ func solution(body taskBody, rep *reply) *Solution {
 	}
 	var solveTimeMs int64
 	var userAgent string
+	var respKey string
 	_ = json.Unmarshal(metadata["solve_time_ms"], &solveTimeMs)
 	_ = json.Unmarshal(metadata["user_agent"], &userAgent)
+	_ = json.Unmarshal(metadata["resp_key"], &respKey)
 	return &Solution{
 		TaskID:    body.TaskID,
 		Answer:    *body.Answer,
 		SolveTime: time.Duration(solveTimeMs) * time.Millisecond,
 		UserAgent: userAgent,
+		RespKey:   respKey,
 		RequestID: rep.header.Get("X-Request-ID"),
 		Metadata:  metadata,
 		Billing:   billingOf(body.Billing),

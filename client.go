@@ -24,7 +24,7 @@ import (
 )
 
 // Version of this package.
-const Version = "0.2.0"
+const Version = "0.3.0"
 
 const (
 	minLongRequest = 10 * time.Second
@@ -50,8 +50,8 @@ type Timeouts struct {
 	Request time.Duration
 	// ImageDeadline limits Solve of image, text and grid tasks, 70 s.
 	ImageDeadline time.Duration
-	// TokenDeadline limits Solve of reCAPTCHA, Turnstile and AWS WAF tasks,
-	// and Wait without an interval, 300 s.
+	// TokenDeadline limits Solve of reCAPTCHA, Turnstile, AWS WAF and hCaptcha
+	// tasks, and Wait without an interval, 300 s.
 	TokenDeadline time.Duration
 	// PollDeadline limits Wait with an interval, 180 s.
 	PollDeadline time.Duration
@@ -87,12 +87,17 @@ func (t Timeouts) merge(other Timeouts) Timeouts {
 type Solution struct {
 	TaskID string
 	// Answer is the text for image and text tasks, the tiles such as
-	// "click:1/4/7" for grid, and the token for reCAPTCHA, Turnstile and AWS WAF.
+	// "click:1/4/7" for grid, and the token for reCAPTCHA, Turnstile, AWS WAF
+	// and hCaptcha.
 	Answer string
 	// SolveTime is how long solving took, or 0 when the API did not say.
 	SolveTime time.Duration
-	// UserAgent comes with Turnstile and AWS WAF: use the same User-Agent with the token.
+	// UserAgent comes with Turnstile, AWS WAF and hCaptcha: use the same
+	// User-Agent with the token.
 	UserAgent string
+	// RespKey is the optional hCaptcha Enterprise response key returned
+	// alongside the token.
+	RespKey string
 	// RequestID is the X-Request-ID of the answer; quote it when you contact
 	// support.
 	RequestID string

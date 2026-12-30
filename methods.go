@@ -108,6 +108,11 @@ func (c *Client) AwsWaf(ctx context.Context, task AwsWafTask, opts ...Option) (*
 	return c.Solve(ctx, task, opts...)
 }
 
+// HCaptcha gets an hCaptcha token.
+func (c *Client) HCaptcha(ctx context.Context, task HCaptchaTask, opts ...Option) (*Solution, error) {
+	return c.Solve(ctx, task, opts...)
+}
+
 // Submit creates a task and returns its task ID at once. Collect the answer
 // with Wait or Result.
 func (c *Client) Submit(ctx context.Context, task Task, opts ...Option) (string, error) {

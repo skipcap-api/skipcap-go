@@ -22,7 +22,7 @@ func TestCompletedInOneRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	if sol.TaskID != testTask || sol.Answer != "W68hP" || sol.SolveTime != 210*time.Millisecond ||
-		sol.UserAgent != "" || sol.RequestID != testReqID || string(sol.Metadata["extra"]) != "1" {
+		sol.UserAgent != "" || sol.RespKey != "" || sol.RequestID != testReqID || string(sol.Metadata["extra"]) != "1" {
 		t.Fatalf("unexpected solution %+v", sol)
 	}
 	calls := api.all()
@@ -42,7 +42,7 @@ func TestCompletedInOneRequest(t *testing.T) {
 	if !uuidV4.MatchString(h.Get("Idempotency-Key")) {
 		t.Fatalf("Idempotency-Key %q", h.Get("Idempotency-Key"))
 	}
-	if h.Get("User-Agent") != "skipcap-go/0.2.0" || h.Get("Authorization") != "Bearer "+testKey ||
+	if h.Get("User-Agent") != "skipcap-go/0.3.0" || h.Get("Authorization") != "Bearer "+testKey ||
 		h.Get("X-Request-ID") != "" || h.Get("Content-Type") != "application/json" {
 		t.Fatalf("headers %v", h)
 	}
