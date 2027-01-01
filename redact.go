@@ -79,6 +79,50 @@ func (t HCaptchaTask) describe() string {
 		"EnterprisePayload", enterprise, "TaskProxy", t.TaskProxy.summary())
 }
 
+func (u AkamaiScriptUnit) describe() string {
+	return describe("AkamaiScriptUnit", "Src", quoted(u.Src), "Code", hidden(u.Code != ""))
+}
+
+func (o AkamaiXhrOverride) describe() string {
+	return describe("AkamaiXhrOverride", "URLContains", hidden(o.URLContains != ""),
+		"Status", strconv.Itoa(o.Status), "Body", hidden(o.Body != ""),
+		"ContentType", quoted(o.ContentType))
+}
+
+func (c AkamaiSecCptChallenge) describe() string {
+	return describe("AkamaiSecCptChallenge", "Token", hidden(c.Token != ""),
+		"Timestamp", strconv.FormatInt(c.Timestamp, 10), "Nonce", hidden(c.Nonce != ""),
+		"Difficulty", strconv.Itoa(c.Difficulty), "Count", strconv.Itoa(c.Count))
+}
+
+func (m AkamaiMaterial) describe() string {
+	return describe("AkamaiMaterial",
+		"Family", quoted(m.Family),
+		"Profile", quoted(m.Profile),
+		"ScriptURL", quoted(m.ScriptURL),
+		"ClientIP", quoted(m.ClientIP),
+		"Abck", hidden(m.Abck != nil),
+		"Bmsz", hidden(m.Bmsz != nil),
+		"SbsdO", hidden(m.SbsdO != nil),
+		"UUID", hidden(m.UUID != nil),
+		"Script", hidden(m.Script != ""),
+		"ScriptHash", quoted(m.ScriptHash),
+		"Context", hidden(m.Context != ""),
+		"ScriptUnits", strconv.Itoa(len(m.ScriptUnits)),
+		"XhrOverrides", strconv.Itoa(len(m.XhrOverrides)),
+		"SecCptCookie", hidden(m.SecCptCookie != ""))
+}
+
+func (t AkamaiWebTask) describe() string {
+	mat := ""
+	if t.Material != nil {
+		mat = t.Material.describe()
+	}
+	return describe("AkamaiWebTask", "PageURL", quoted(t.PageURL),
+		"UserAgent", quoted(t.UserAgent), "Cookies", strconv.Itoa(len(t.Cookies)),
+		"Material", mat)
+}
+
 func (p *TaskProxy) summary() string {
 	if p == nil {
 		return ""
@@ -96,12 +140,17 @@ func (c Client) describe() string {
 	return describe("Client", "BaseURL", quoted(c.s.baseURL), "APIKey", hidden(true))
 }
 
-func (t ImageTask) Format(f fmt.State, _ rune)       { fmt.Fprint(f, t.describe()) }
-func (t GridTask) Format(f fmt.State, _ rune)        { fmt.Fprint(f, t.describe()) }
-func (t TurnstileTask) Format(f fmt.State, _ rune)   { fmt.Fprint(f, t.describe()) }
+func (t ImageTask) Format(f fmt.State, _ rune)                 { fmt.Fprint(f, t.describe()) }
+func (t GridTask) Format(f fmt.State, _ rune)                  { fmt.Fprint(f, t.describe()) }
+func (t TurnstileTask) Format(f fmt.State, _ rune)             { fmt.Fprint(f, t.describe()) }
 func (t AwsWafTask) Format(f fmt.State, _ rune)                { fmt.Fprint(f, t.describe()) }
 func (p HCaptchaEnterprisePayload) Format(f fmt.State, _ rune) { fmt.Fprint(f, p.describe()) }
 func (t HCaptchaTask) Format(f fmt.State, _ rune)              { fmt.Fprint(f, t.describe()) }
+func (t AkamaiScriptUnit) Format(f fmt.State, _ rune)          { fmt.Fprint(f, t.describe()) }
+func (t AkamaiXhrOverride) Format(f fmt.State, _ rune)         { fmt.Fprint(f, t.describe()) }
+func (t AkamaiSecCptChallenge) Format(f fmt.State, _ rune)     { fmt.Fprint(f, t.describe()) }
+func (t AkamaiMaterial) Format(f fmt.State, _ rune)            { fmt.Fprint(f, t.describe()) }
+func (t AkamaiWebTask) Format(f fmt.State, _ rune)             { fmt.Fprint(f, t.describe()) }
 func (t RecaptchaV2Task) Format(f fmt.State, _ rune)           { fmt.Fprint(f, t.describe()) }
 func (p TaskProxy) Format(f fmt.State, _ rune)                 { fmt.Fprint(f, p.summary()) }
 func (s Solution) Format(f fmt.State, _ rune)                  { fmt.Fprint(f, s.describe()) }
@@ -114,8 +163,13 @@ func (t TurnstileTask) LogValue() slog.Value             { return slog.StringVal
 func (t AwsWafTask) LogValue() slog.Value                { return slog.StringValue(t.describe()) }
 func (p HCaptchaEnterprisePayload) LogValue() slog.Value { return slog.StringValue(p.describe()) }
 func (t HCaptchaTask) LogValue() slog.Value              { return slog.StringValue(t.describe()) }
-func (t RecaptchaV2Task) LogValue() slog.Value { return slog.StringValue(t.describe()) }
-func (p TaskProxy) LogValue() slog.Value       { return slog.StringValue(p.summary()) }
-func (s Solution) LogValue() slog.Value        { return slog.StringValue(s.describe()) }
-func (c Client) LogValue() slog.Value          { return slog.StringValue(c.describe()) }
-func (e Error) LogValue() slog.Value           { return slog.StringValue(e.Error()) }
+func (t AkamaiScriptUnit) LogValue() slog.Value          { return slog.StringValue(t.describe()) }
+func (t AkamaiXhrOverride) LogValue() slog.Value         { return slog.StringValue(t.describe()) }
+func (t AkamaiSecCptChallenge) LogValue() slog.Value     { return slog.StringValue(t.describe()) }
+func (t AkamaiMaterial) LogValue() slog.Value            { return slog.StringValue(t.describe()) }
+func (t AkamaiWebTask) LogValue() slog.Value             { return slog.StringValue(t.describe()) }
+func (t RecaptchaV2Task) LogValue() slog.Value           { return slog.StringValue(t.describe()) }
+func (p TaskProxy) LogValue() slog.Value                 { return slog.StringValue(p.summary()) }
+func (s Solution) LogValue() slog.Value                  { return slog.StringValue(s.describe()) }
+func (c Client) LogValue() slog.Value                    { return slog.StringValue(c.describe()) }
+func (e Error) LogValue() slog.Value                     { return slog.StringValue(e.Error()) }

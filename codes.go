@@ -30,11 +30,13 @@ const (
 	CodeForbiddenTurnstileDestination = "forbidden_turnstile_destination"
 	CodeInvalidParams                 = "invalid_params"
 	CodeInvalidProxy                  = "invalid_proxy"
+	CodeMissingAkamaiParams           = "missing_akamai_params"
 	CodeMissingTaskID                 = "missing_task_id"
 	CodeInvalidWait                   = "invalid_wait"
 	CodeInvalidIdempotencyKey         = "invalid_idempotency_key"
 	CodeIdempotencyConflict           = "idempotency_conflict"
 	CodeInvalidReportResult           = "invalid_report_result"
+	CodeUnsupportedFlowFamily         = "unsupported_flow_family"
 	CodeErrorRecaptchaParams          = "ERROR_RECAPTCHA_PARAMS"
 	CodeErrorTurnstileParams          = "ERROR_TURNSTILE_PARAMS"
 
@@ -48,6 +50,12 @@ const (
 	CodeErrorTurnstileChallengeParamsRequired = "ERROR_TURNSTILE_CHALLENGE_PARAMS_REQUIRED"
 	CodeTaskNotCompleted                      = "task_not_completed"
 	CodeReportWindowExpired                   = "report_window_expired"
+	CodeAkamaiError                           = "akamai_error"
+	CodeAkamaiContextExpired                  = "akamai_context_expired"
+	CodeAkamaiContextInvalid                  = "akamai_context_invalid"
+	CodeAkamaiScriptUnavailable               = "akamai_script_unavailable"
+	CodeRuntimeFailed                         = "runtime_failed"
+	CodeSolverDeadlineExceeded                = "solver_deadline_exceeded"
 
 	// Limits
 	CodeQuotaExceeded       = "quota_exceeded"
@@ -66,6 +74,7 @@ const (
 	CodeTurnstileNotConfigured = "turnstile_not_configured"
 	CodeAwsWafNotConfigured    = "aws_waf_not_configured"
 	CodeHcaptchaNotConfigured  = "hcaptcha_not_configured"
+	CodeAkamaiNotConfigured    = "akamai_not_configured"
 	CodeErrorNoSlotAvailable   = "ERROR_NO_SLOT_AVAILABLE"
 	CodeErrorInternalError     = "ERROR_INTERNAL_ERROR"
 )
@@ -76,6 +85,8 @@ var resendCodes = codeSet(
 	CodeErrorTurnstileTimeout,
 	CodeErrorInternalError,
 	CodeErrorNoSlotAvailable,
+	CodeRuntimeFailed,
+	CodeSolverDeadlineExceeded,
 )
 
 func codeSet(codes ...string) map[string]bool {

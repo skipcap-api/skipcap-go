@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -112,11 +113,30 @@ func timedOut(ctx context.Context, err error) bool {
 
 type errorFields struct {
 	Error struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
+		Code          string         `json:"code"`
+		Message       string         `json:"message"`
+		AkamaiFailure *AkamaiFailure `json:"akamai_failure,omitempty"`
 	} `json:"error"`
 	Status  json.RawMessage `json:"status"`
 	Request string          `json:"request"`
+}
+
+func errorAkamaiFailure(body []byte) *AkamaiFailure {
+	var fields errorFields
+	if json.Unmarshal(body, &fields) != nil {
+		return nil
+	}
+	return fields.Error.AkamaiFailure
+}
+
+func redactAkamaiFailure(s *settings, failure *AkamaiFailure) *AkamaiFailure {
+	if failure == nil {
+		return nil
+	}
+	copyFailure := *failure
+	copyFailure.Code = s.replaceSecretsString(copyFailure.Code)
+	copyFailure.Disposition = s.replaceSecretsString(copyFailure.Disposition)
+	return &copyFailure
 }
 
 // errorCode returns the code and message of an error answer. Too many
@@ -189,11 +209,24 @@ func isSensitiveCredentialField(name string) bool {
 	}
 }
 
-func (s *settings) exactFieldSecrets() []string {
-	if p := s.taskProxy; p != nil && p.Login != "" && p.Password != "" {
-		return []string{p.Password, p.Login}
+func (s *settings) secretCandidates() []string {
+	var candidates []string
+	if s.apiKey != "" {
+		candidates = append(candidates, s.apiKey)
 	}
-	return nil
+	if p := s.taskProxy; p != nil && p.Login != "" && p.Password != "" {
+		candidates = append(candidates, p.Login+":"+p.Password, p.Password, p.Login)
+	}
+	for _, extra := range s.extraSecrets {
+		if extra != "" {
+			candidates = append(candidates, extra)
+		}
+	}
+	return candidates
+}
+
+func (s *settings) exactFieldSecrets() []string {
+	return s.secretCandidates()
 }
 
 func (s *settings) redactJSONValue(raw json.RawMessage, skipTaskID bool) (json.RawMessage, bool, bool) {
@@ -309,16 +342,24 @@ func (s *settings) replaceSecretsString(text string) string {
 }
 
 func (s *settings) secrets() []string {
-	candidates := []string{s.apiKey}
-	if p := s.taskProxy; p != nil && p.Login != "" && p.Password != "" {
-		candidates = append(candidates, p.Login+":"+p.Password, p.Password, p.Login)
-	}
 	var secrets []string
-	for _, value := range candidates {
+	seen := make(map[string]struct{})
+	for _, value := range s.secretCandidates() {
+		if _, ok := seen[value]; ok {
+			continue
+		}
 		if utf8.RuneCountInString(value) >= minSecret {
+			seen[value] = struct{}{}
 			secrets = append(secrets, value)
 		}
 	}
+	// Replace longer secrets before shorter prefixes so overlaps are never partially revealed.
+	sort.Slice(secrets, func(i, j int) bool {
+		if len(secrets[i]) != len(secrets[j]) {
+			return len(secrets[i]) > len(secrets[j])
+		}
+		return secrets[i] < secrets[j]
+	})
 	return secrets
 }
 
@@ -337,14 +378,16 @@ func apiError(s *settings, rep *reply, message string) *Error {
 	if wait == 0 && rep.status == http.StatusTooManyRequests && code == CodeErrorRateLimit {
 		wait = rateLimitPause
 	}
+	redactedBody := s.redact(rep.body)
 	return &Error{
-		Kind:      errorKind(rep.status, code),
-		Status:    rep.status,
-		Code:      code,
-		Message:   string(s.redact([]byte(message))),
-		RequestID: rep.header.Get("X-Request-ID"),
-		Body:      s.redact(rep.body),
-		pause:     wait,
+		Kind:          errorKind(rep.status, code),
+		Status:        rep.status,
+		Code:          s.replaceSecretsString(code),
+		Message:       string(s.redact([]byte(message))),
+		RequestID:     s.replaceSecretsString(rep.header.Get("X-Request-ID")),
+		Body:          redactedBody,
+		AkamaiFailure: redactAkamaiFailure(s, errorAkamaiFailure(redactedBody)),
+		pause:         wait,
 	}
 }
 

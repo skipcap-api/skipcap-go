@@ -10,7 +10,8 @@ import (
 )
 
 // Task is a task for Solve and Submit: ImageTask, TextTask, GridTask,
-// RecaptchaV2Task, RecaptchaV3Task, TurnstileTask, AwsWafTask or HCaptchaTask.
+// RecaptchaV2Task, RecaptchaV3Task, TurnstileTask, AwsWafTask, HCaptchaTask or
+// AkamaiWebTask.
 type Task interface {
 	// encode returns the JSON body of POST /api/solve and /api/submit.
 	encode() ([]byte, error)
@@ -471,3 +472,325 @@ func (RecaptchaV3Task) proxy() *TaskProxy   { return nil }
 func (t TurnstileTask) proxy() *TaskProxy   { return t.TaskProxy }
 func (t AwsWafTask) proxy() *TaskProxy      { return t.TaskProxy }
 func (t HCaptchaTask) proxy() *TaskProxy    { return t.TaskProxy }
+
+type secretTask interface {
+	taskSecrets() []string
+}
+
+// Akamai Web flow family constants accepted in AkamaiMaterial.Family.
+const (
+	AkamaiFamilySensorV2     = "sensor_v2"
+	AkamaiFamilySensorV3     = "sensor_v3"
+	AkamaiFamilySBSD         = "sbsd"
+	AkamaiFamilyInterstitial = "interstitial"
+	AkamaiFamilySecCpt       = "sec_cpt"
+)
+
+// AkamaiScriptUnit is an inline or external challenge script unit executed sequentially.
+type AkamaiScriptUnit struct {
+	Src  string
+	Code string
+}
+
+// AkamaiXhrOverride is a synthetic XHR or fetch response served during script execution.
+// Status must be between 100 and 599. ContentType defaults to "application/json" on the API.
+type AkamaiXhrOverride struct {
+	URLContains string
+	Status      int
+	Body        string
+	ContentType string
+}
+
+// AkamaiSecCptChallenge carries structured sec_cpt proof-of-work challenge parameters.
+type AkamaiSecCptChallenge struct {
+	Token       string
+	Timestamp   int64
+	Nonce       string
+	Difficulty  int
+	Count       int
+	TimeoutMs   *int
+	DurationSec *int
+	CPU         *bool
+}
+
+// AkamaiMaterial holds client-supplied challenge inputs for Akamai Web payload generation.
+//
+// Pointer cookie fields (Abck, Bmsz, SbsdO, UUID) distinguish an omitted field
+// (nil) from an explicit empty string (""), which signals cookie removal.
+type AkamaiMaterial struct {
+	Family            string
+	Profile           string
+	ScriptURL         string
+	ClientIP          string
+	Abck              *string
+	Bmsz              *string
+	SbsdO             *string
+	UUID              *string
+	Script            string
+	ScriptHash        string
+	Context           string
+	ScriptUnits       []AkamaiScriptUnit
+	XhrOverrides      []AkamaiXhrOverride
+	SecCptChallenge   *AkamaiSecCptChallenge
+	SecCptCookie      string
+	TimerTicks        *int
+	MouseRounds       *int
+	InteractionRounds *int
+	CaptureAuxXHR     *bool
+	EmitJudgeProbe    *bool
+}
+
+// AkamaiWebTask generates a step payload for an Akamai Web challenge flow.
+//
+// PageURL is required for non-sec_cpt flows. Material and Material.Family are
+// always required. When Material.Context or Material.SecCptChallenge is set, the
+// task is not automatically sent a second time after a failure.
+type AkamaiWebTask struct {
+	PageURL        string
+	Material       *AkamaiMaterial
+	UserAgent      string
+	AcceptLanguage string
+	Cookies        map[string]string
+}
+
+type akamaiScriptUnitWire struct {
+	Src  string `json:"src"`
+	Code string `json:"code"`
+}
+
+type akamaiXhrOverrideWire struct {
+	URLContains string `json:"url_contains"`
+	Status      int    `json:"status"`
+	Body        string `json:"body"`
+	ContentType string `json:"content_type,omitempty"`
+}
+
+type akamaiSecCptChallengeWire struct {
+	Token       string `json:"token"`
+	Timestamp   int64  `json:"timestamp"`
+	Nonce       string `json:"nonce"`
+	Difficulty  int    `json:"difficulty"`
+	Count       int    `json:"count"`
+	TimeoutMs   *int   `json:"timeout_ms,omitempty"`
+	DurationSec *int   `json:"duration_sec,omitempty"`
+	CPU         *bool  `json:"cpu,omitempty"`
+}
+
+type akamaiMaterialWire struct {
+	Family            string                     `json:"family"`
+	Profile           string                     `json:"profile,omitempty"`
+	ScriptURL         string                     `json:"script_url,omitempty"`
+	ClientIP          string                     `json:"client_ip,omitempty"`
+	Abck              *string                    `json:"abck,omitempty"`
+	Bmsz              *string                    `json:"bmsz,omitempty"`
+	SbsdO             *string                    `json:"sbsd_o,omitempty"`
+	UUID              *string                    `json:"uuid,omitempty"`
+	Script            string                     `json:"script,omitempty"`
+	ScriptHash        string                     `json:"script_hash,omitempty"`
+	Context           string                     `json:"context,omitempty"`
+	ScriptUnits       []akamaiScriptUnitWire     `json:"script_units,omitempty"`
+	XhrOverrides      []akamaiXhrOverrideWire    `json:"xhr_overrides,omitempty"`
+	SecCptChallenge   *akamaiSecCptChallengeWire `json:"sec_cpt_challenge,omitempty"`
+	SecCptCookie      string                     `json:"sec_cpt_cookie,omitempty"`
+	TimerTicks        *int                       `json:"timer_ticks,omitempty"`
+	MouseRounds       *int                       `json:"mouse_rounds,omitempty"`
+	InteractionRounds *int                       `json:"interaction_rounds,omitempty"`
+	CaptureAuxXHR     *bool                      `json:"capture_aux_xhr,omitempty"`
+	EmitJudgeProbe    *bool                      `json:"emit_judge_probe,omitempty"`
+}
+
+type akamaiWebWire struct {
+	Type           string             `json:"type"`
+	PageURL        string             `json:"page_url,omitempty"`
+	UserAgent      string             `json:"user_agent,omitempty"`
+	AcceptLanguage string             `json:"accept_language,omitempty"`
+	Cookies        map[string]string  `json:"cookies,omitempty"`
+	Material       akamaiMaterialWire `json:"material"`
+}
+
+func (t AkamaiWebTask) encode() ([]byte, error) {
+	if t.Material == nil {
+		return nil, errors.New("skipcap: AkamaiWebTask.Material must not be nil")
+	}
+	family := strings.TrimSpace(t.Material.Family)
+	if family == "" {
+		return nil, errors.New("skipcap: AkamaiWebTask.Material.Family must not be empty")
+	}
+	pageURL := strings.TrimSpace(t.PageURL)
+	if family != AkamaiFamilySecCpt && pageURL == "" {
+		return nil, errors.New("skipcap: AkamaiWebTask.PageURL must not be empty")
+	}
+	mat := t.Material
+	for _, field := range []struct {
+		name string
+		val  *int
+	}{
+		{"TimerTicks", mat.TimerTicks},
+		{"MouseRounds", mat.MouseRounds},
+		{"InteractionRounds", mat.InteractionRounds},
+	} {
+		if field.val != nil && *field.val < 0 {
+			return nil, fmt.Errorf("skipcap: AkamaiWebTask.Material.%s must not be negative", field.name)
+		}
+	}
+	if len(mat.ScriptUnits) > 32 {
+		return nil, errors.New("skipcap: AkamaiWebTask.Material.ScriptUnits allows at most 32 items")
+	}
+	var scriptUnits []akamaiScriptUnitWire
+	if len(mat.ScriptUnits) > 0 {
+		scriptUnits = make([]akamaiScriptUnitWire, 0, len(mat.ScriptUnits))
+		for i, unit := range mat.ScriptUnits {
+			src := strings.TrimSpace(unit.Src)
+			if strings.TrimSpace(unit.Code) == "" {
+				return nil, fmt.Errorf("skipcap: AkamaiWebTask.Material.ScriptUnits[%d] requires non-empty code", i)
+			}
+			scriptUnits = append(scriptUnits, akamaiScriptUnitWire{Src: src, Code: unit.Code})
+		}
+	}
+	if len(mat.XhrOverrides) > 32 {
+		return nil, errors.New("skipcap: AkamaiWebTask.Material.XhrOverrides allows at most 32 items")
+	}
+	var xhrOverrides []akamaiXhrOverrideWire
+	if len(mat.XhrOverrides) > 0 {
+		xhrOverrides = make([]akamaiXhrOverrideWire, 0, len(mat.XhrOverrides))
+		for i, ov := range mat.XhrOverrides {
+			urlContains := strings.TrimSpace(ov.URLContains)
+			if urlContains == "" {
+				return nil, fmt.Errorf("skipcap: AkamaiWebTask.Material.XhrOverrides[%d].URLContains must not be empty", i)
+			}
+			if ov.Status < 100 || ov.Status > 599 {
+				return nil, fmt.Errorf("skipcap: AkamaiWebTask.Material.XhrOverrides[%d].Status must be 100 to 599", i)
+			}
+			xhrOverrides = append(xhrOverrides, akamaiXhrOverrideWire{
+				URLContains: urlContains,
+				Status:      ov.Status,
+				Body:        ov.Body,
+				ContentType: strings.TrimSpace(ov.ContentType),
+			})
+		}
+	}
+	var secCpt *akamaiSecCptChallengeWire
+	if mat.SecCptChallenge != nil {
+		ch := mat.SecCptChallenge
+		token := strings.TrimSpace(ch.Token)
+		nonce := strings.TrimSpace(ch.Nonce)
+		if token == "" || nonce == "" {
+			return nil, errors.New("skipcap: AkamaiSecCptChallenge requires token and nonce")
+		}
+		if ch.Timestamp < 1 || ch.Difficulty < 1 || ch.Difficulty > 50000 || ch.Count < 1 || ch.Count > 4 {
+			return nil, errors.New("skipcap: AkamaiSecCptChallenge parameters are out of range")
+		}
+		if ch.TimeoutMs != nil && (*ch.TimeoutMs < 0 || *ch.TimeoutMs > 5000) {
+			return nil, errors.New("skipcap: AkamaiSecCptChallenge.TimeoutMs must be 0 to 5000")
+		}
+		if ch.DurationSec != nil && (*ch.DurationSec < 0 || *ch.DurationSec > 30) {
+			return nil, errors.New("skipcap: AkamaiSecCptChallenge.DurationSec must be 0 to 30")
+		}
+		secCpt = &akamaiSecCptChallengeWire{
+			Token:       token,
+			Timestamp:   ch.Timestamp,
+			Nonce:       nonce,
+			Difficulty:  ch.Difficulty,
+			Count:       ch.Count,
+			TimeoutMs:   ch.TimeoutMs,
+			DurationSec: ch.DurationSec,
+			CPU:         ch.CPU,
+		}
+	}
+	if family == AkamaiFamilySecCpt && (secCpt == nil || strings.TrimSpace(mat.SecCptCookie) == "") {
+		return nil, errors.New("skipcap: AkamaiWebTask sec_cpt family requires SecCptChallenge and SecCptCookie")
+	}
+	var cookies map[string]string
+	for k, v := range t.Cookies {
+		trimmed := strings.TrimSpace(k)
+		if trimmed == "" {
+			continue
+		}
+		if cookies == nil {
+			cookies = make(map[string]string, len(t.Cookies))
+		}
+		cookies[trimmed] = v
+	}
+	return json.Marshal(akamaiWebWire{
+		Type:           "akamai_web",
+		PageURL:        pageURL,
+		UserAgent:      strings.TrimSpace(t.UserAgent),
+		AcceptLanguage: strings.TrimSpace(t.AcceptLanguage),
+		Cookies:        cookies,
+		Material: akamaiMaterialWire{
+			Family:            family,
+			Profile:           strings.TrimSpace(mat.Profile),
+			ScriptURL:         strings.TrimSpace(mat.ScriptURL),
+			ClientIP:          strings.TrimSpace(mat.ClientIP),
+			Abck:              cloneStringPtr(mat.Abck),
+			Bmsz:              cloneStringPtr(mat.Bmsz),
+			SbsdO:             cloneStringPtr(mat.SbsdO),
+			UUID:              cloneStringPtr(mat.UUID),
+			Script:            mat.Script,
+			ScriptHash:        strings.TrimSpace(mat.ScriptHash),
+			Context:           strings.TrimSpace(mat.Context),
+			ScriptUnits:       scriptUnits,
+			XhrOverrides:      xhrOverrides,
+			SecCptChallenge:   secCpt,
+			SecCptCookie:      strings.TrimSpace(mat.SecCptCookie),
+			TimerTicks:        mat.TimerTicks,
+			MouseRounds:       mat.MouseRounds,
+			InteractionRounds: mat.InteractionRounds,
+			CaptureAuxXHR:     mat.CaptureAuxXHR,
+			EmitJudgeProbe:    mat.EmitJudgeProbe,
+		},
+	})
+}
+
+func cloneStringPtr(value *string) *string {
+	if value == nil {
+		return nil
+	}
+	copyVal := *value
+	return &copyVal
+}
+
+func (AkamaiWebTask) quick() bool { return false }
+
+func (t AkamaiWebTask) resendable() bool {
+	return t.Material == nil ||
+		(strings.TrimSpace(t.Material.Context) == "" && t.Material.SecCptChallenge == nil)
+}
+
+func (AkamaiWebTask) proxy() *TaskProxy { return nil }
+
+func appendTrimmedSecret(out *[]string, value string) {
+	if value == "" {
+		return
+	}
+	*out = append(*out, value)
+	if trimmed := strings.TrimSpace(value); trimmed != "" && trimmed != value {
+		*out = append(*out, trimmed)
+	}
+}
+
+func (t AkamaiWebTask) taskSecrets() []string {
+	var out []string
+	for _, v := range t.Cookies {
+		if v != "" {
+			out = append(out, v)
+		}
+	}
+	if m := t.Material; m != nil {
+		for _, v := range []*string{m.Abck, m.Bmsz, m.SbsdO, m.UUID} {
+			if v != nil && *v != "" {
+				out = append(out, *v)
+			}
+		}
+		appendTrimmedSecret(&out, m.Context)
+		appendTrimmedSecret(&out, m.SecCptCookie)
+		if m.SecCptChallenge != nil {
+			appendTrimmedSecret(&out, m.SecCptChallenge.Token)
+			appendTrimmedSecret(&out, m.SecCptChallenge.Nonce)
+		}
+		for _, ov := range m.XhrOverrides {
+			appendTrimmedSecret(&out, ov.URLContains)
+		}
+	}
+	return out
+}

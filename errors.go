@@ -78,6 +78,13 @@ func (k Kind) parent() Kind {
 	return 0
 }
 
+// AkamaiFailure carries structured failure details for Akamai tasks.
+type AkamaiFailure struct {
+	Code        string `json:"code"`
+	Disposition string `json:"disposition"`
+	Retryable   bool   `json:"retryable"`
+}
+
 // Error is the error of every call that reached the network. The API key and
 // the task proxy are replaced with "[redacted]" in Message and Body, the
 // answer is left out of the Body of an unexpected answer, and the request
@@ -104,6 +111,9 @@ type Error struct {
 	// Billing says whether the task of KindTaskFailed was charged; nil when
 	// the API did not say.
 	Billing *Billing
+	// AkamaiFailure holds structured failure taxonomy details for Akamai tasks,
+	// when provided by the API.
+	AkamaiFailure *AkamaiFailure
 	// Cause is the network error of KindConnection and KindTimeout, and the
 	// last error while waiting for KindDeadlineExceeded, if there was one.
 	Cause error
@@ -156,4 +166,8 @@ func deadlineError(taskID string, cause error) *Error {
 
 func taskFailedError(taskID, code string, billing *Billing) *Error {
 	return &Error{Kind: KindTaskFailed, TaskID: taskID, Code: code, Billing: billing}
+}
+
+func taskFailedAkamaiError(taskID, code string, billing *Billing, akamaiFailure *AkamaiFailure) *Error {
+	return &Error{Kind: KindTaskFailed, TaskID: taskID, Code: code, Billing: billing, AkamaiFailure: akamaiFailure}
 }

@@ -13,6 +13,7 @@ package skipcap
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,11 +21,14 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
+	"strings"
+	"sync"
 	"time"
 )
 
 // Version of this package.
-const Version = "0.3.0"
+const Version = "0.4.0"
 
 const (
 	minLongRequest = 10 * time.Second
@@ -50,8 +54,8 @@ type Timeouts struct {
 	Request time.Duration
 	// ImageDeadline limits Solve of image, text and grid tasks, 70 s.
 	ImageDeadline time.Duration
-	// TokenDeadline limits Solve of reCAPTCHA, Turnstile, AWS WAF and hCaptcha
-	// tasks, and Wait without an interval, 300 s.
+	// TokenDeadline limits Solve of reCAPTCHA, Turnstile, AWS WAF, hCaptcha and
+	// Akamai Web tasks, and Wait without an interval, 300 s.
 	TokenDeadline time.Duration
 	// PollDeadline limits Wait with an interval, 180 s.
 	PollDeadline time.Duration
@@ -87,8 +91,8 @@ func (t Timeouts) merge(other Timeouts) Timeouts {
 type Solution struct {
 	TaskID string
 	// Answer is the text for image and text tasks, the tiles such as
-	// "click:1/4/7" for grid, and the token for reCAPTCHA, Turnstile, AWS WAF
-	// and hCaptcha.
+	// "click:1/4/7" for grid, the token for reCAPTCHA, Turnstile, AWS WAF
+	// and hCaptcha, and the JSON result payload for Akamai Web.
 	Answer string
 	// SolveTime is how long solving took, or 0 when the API did not say.
 	SolveTime time.Duration
@@ -136,8 +140,9 @@ type settings struct {
 	attempts       int
 	idempotency    bool
 	idempotencyKey string
-	// taskProxy of the task of one call, kept out of errors.
-	taskProxy *TaskProxy
+	// taskProxy and extraSecrets of the task of one call, kept out of errors.
+	taskProxy    *TaskProxy
+	extraSecrets []string
 }
 
 // Option configures a client in NewClient, or one call when passed to a
@@ -185,9 +190,10 @@ func WithIdempotencyKey(key string) Option {
 // goroutines and puts no cap on how many calls run at once; make one and
 // share it.
 type Client struct {
-	s     settings
-	now   func() time.Time
-	sleep func(context.Context, time.Duration) error
+	s       settings
+	now     func() time.Time
+	sleep   func(context.Context, time.Duration) error
+	secrets *taskSecretCache
 }
 
 // NewClient makes a client. Without WithAPIKey it reads SKIPCAP_API_KEY and
@@ -217,7 +223,12 @@ func NewClient(opts ...Option) (*Client, error) {
 	if s.httpClient == nil {
 		s.httpClient = newHTTPClient(s.timeouts.Connect)
 	}
-	return &Client{s: s, now: time.Now, sleep: sleep}, nil
+	return &Client{
+		s:       s,
+		now:     time.Now,
+		sleep:   sleep,
+		secrets: newTaskSecretCache(maxTrackedTaskSecrets),
+	}, nil
 }
 
 func (s *settings) check() error {
@@ -292,6 +303,172 @@ func (c *Client) settings(opts []Option) (settings, error) {
 		s.httpClient = c.s.httpClient
 	}
 	return s, nil
+}
+
+const (
+	maxTrackedTaskSecrets     = 1024
+	maxTrackedTaskSecretBytes = 4 * 1024 * 1024
+)
+
+type taskSecretKey struct {
+	baseURL      string
+	apiKeyDigest [32]byte
+	taskID       string
+}
+
+type trackedTaskSecrets struct {
+	proxy *TaskProxy
+	extra []string
+	bytes int
+}
+
+func (e trackedTaskSecrets) byteSize() int {
+	total := 0
+	if e.proxy != nil {
+		total += len(e.proxy.Login) + len(e.proxy.Password)
+	}
+	for _, s := range e.extra {
+		total += len(s)
+	}
+	return total
+}
+
+type taskSecretCache struct {
+	mu         sync.Mutex
+	max        int
+	maxBytes   int
+	totalBytes int
+	order      []taskSecretKey
+	byID       map[taskSecretKey]trackedTaskSecrets
+}
+
+func newTaskSecretCache(max int) *taskSecretCache {
+	return &taskSecretCache{
+		max:      max,
+		maxBytes: maxTrackedTaskSecretBytes,
+		byID:     make(map[taskSecretKey]trackedTaskSecrets),
+	}
+}
+
+func (c *Client) taskSecretKey(taskID string, s *settings) taskSecretKey {
+	base := c.s.baseURL
+	key := c.s.apiKey
+	if s != nil {
+		if s.baseURL != "" {
+			base = s.baseURL
+		}
+		if s.apiKey != "" {
+			key = s.apiKey
+		}
+	}
+	return taskSecretKey{
+		baseURL:      strings.TrimRight(base, "/"),
+		apiKeyDigest: sha256.Sum256([]byte(key)),
+		taskID:       taskID,
+	}
+}
+
+func (c *Client) settingsForTask(taskID string, opts []Option) (settings, error) {
+	s, err := c.settings(opts)
+	if err != nil {
+		return settings{}, err
+	}
+	c.applyTaskSecrets(taskID, &s)
+	return s, nil
+}
+
+func (c *Client) rememberTaskSecrets(taskID string, s *settings) {
+	if c == nil || c.secrets == nil || taskID == "" || s == nil {
+		return
+	}
+	var entry trackedTaskSecrets
+	if s.taskProxy != nil && s.taskProxy.Login != "" && s.taskProxy.Password != "" {
+		proxyCopy := *s.taskProxy
+		entry.proxy = &proxyCopy
+	}
+	for _, extra := range s.extraSecrets {
+		if extra != "" {
+			entry.extra = append(entry.extra, extra)
+		}
+	}
+	if entry.proxy == nil && len(entry.extra) == 0 {
+		return
+	}
+	entry.bytes = entry.byteSize()
+	c.secrets.remember(c.taskSecretKey(taskID, s), entry)
+}
+
+func (c *Client) applyTaskSecrets(taskID string, s *settings) {
+	if c == nil || c.secrets == nil || taskID == "" || s == nil {
+		return
+	}
+	entry, ok := c.secrets.lookup(c.taskSecretKey(taskID, s))
+	if !ok {
+		return
+	}
+	if s.taskProxy == nil && entry.proxy != nil {
+		proxyCopy := *entry.proxy
+		s.taskProxy = &proxyCopy
+	}
+	if len(entry.extra) > 0 {
+		combined := make([]string, 0, len(s.extraSecrets)+len(entry.extra))
+		combined = append(combined, s.extraSecrets...)
+		combined = append(combined, entry.extra...)
+		s.extraSecrets = combined
+	}
+}
+
+func (tc *taskSecretCache) remember(key taskSecretKey, entry trackedTaskSecrets) {
+	if tc == nil || tc.max <= 0 || key.taskID == "" {
+		return
+	}
+	if entry.bytes <= 0 {
+		entry.bytes = entry.byteSize()
+	}
+	if tc.maxBytes > 0 && entry.bytes > tc.maxBytes {
+		return
+	}
+	tc.mu.Lock()
+	defer tc.mu.Unlock()
+	if tc.byID == nil {
+		tc.byID = make(map[taskSecretKey]trackedTaskSecrets)
+	}
+	if prev, exists := tc.byID[key]; exists {
+		tc.totalBytes -= prev.bytes
+		if idx := slices.Index(tc.order, key); idx >= 0 {
+			tc.order = slices.Delete(tc.order, idx, idx+1)
+		}
+		delete(tc.byID, key)
+	}
+	for len(tc.order) > 0 && (len(tc.order) >= tc.max || (tc.maxBytes > 0 && tc.totalBytes+entry.bytes > tc.maxBytes)) {
+		oldestKey := tc.order[0]
+		copy(tc.order, tc.order[1:])
+		tc.order[len(tc.order)-1] = taskSecretKey{}
+		tc.order = tc.order[:len(tc.order)-1]
+		if oldEntry, ok := tc.byID[oldestKey]; ok {
+			tc.totalBytes -= oldEntry.bytes
+			delete(tc.byID, oldestKey)
+		}
+	}
+	tc.order = append(tc.order, key)
+	tc.byID[key] = entry
+	tc.totalBytes += entry.bytes
+}
+
+func (tc *taskSecretCache) lookup(key taskSecretKey) (trackedTaskSecrets, bool) {
+	if tc == nil || key.taskID == "" {
+		return trackedTaskSecrets{}, false
+	}
+	tc.mu.Lock()
+	defer tc.mu.Unlock()
+	entry, ok := tc.byID[key]
+	if ok {
+		if idx := slices.Index(tc.order, key); idx >= 0 {
+			tc.order = slices.Delete(tc.order, idx, idx+1)
+			tc.order = append(tc.order, key)
+		}
+	}
+	return entry, ok
 }
 
 // end returns the deadline of a call: that of ctx, else now plus limit. A zero

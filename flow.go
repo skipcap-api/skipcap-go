@@ -96,8 +96,9 @@ type taskBody struct {
 	Metadata json.RawMessage `json:"metadata"`
 	Billing  json.RawMessage `json:"billing"`
 	Error    struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
+		Code          string         `json:"code"`
+		Message       string         `json:"message"`
+		AkamaiFailure *AkamaiFailure `json:"akamai_failure,omitempty"`
 	} `json:"error"`
 }
 
@@ -124,7 +125,17 @@ func taskState(s *settings, rep *reply, requested string) (string, *Solution, er
 		if code == "solver_error" && body.Error.Message != "" {
 			code = body.Error.Message
 		}
-		return body.TaskID, nil, taskFailedError(body.TaskID, code, billingOf(body.Billing))
+		billing := redactBilling(s, billingOf(body.Billing))
+		failure := redactAkamaiFailure(s, errorAkamaiFailure(s.redact(rep.body)))
+		if failure == nil {
+			failure = redactAkamaiFailure(s, body.Error.AkamaiFailure)
+		}
+		return body.TaskID, nil, taskFailedAkamaiError(
+			body.TaskID,
+			s.replaceSecretsString(code),
+			billing,
+			failure,
+		)
 	}
 	return "", nil, unexpected(s, rep)
 }
@@ -165,6 +176,15 @@ func billingOf(raw json.RawMessage) *Billing {
 	var reason string
 	_ = json.Unmarshal(body.Reason, &reason)
 	return &Billing{Charged: *body.Charged, Reason: reason}
+}
+
+func redactBilling(s *settings, b *Billing) *Billing {
+	if b == nil {
+		return nil
+	}
+	copyBilling := *b
+	copyBilling.Reason = s.replaceSecretsString(copyBilling.Reason)
+	return &copyBilling
 }
 
 // keepsWaiting: any 5xx and a 429 other than quota_exceeded do not end a long
@@ -299,9 +319,11 @@ func (c *Client) solveOnce(ctx context.Context, s *settings, body []byte, key st
 	if taskID == "" {
 		var sol *Solution
 		if taskID, sol, err = taskState(s, rep, ""); err != nil || sol != nil {
+			c.rememberTaskSecrets(taskID, s)
 			return sol, err
 		}
 	}
+	c.rememberTaskSecrets(taskID, s)
 	// The API stopped waiting; the same task is waited for, not a new one.
 	return c.longPoll(ctx, s, taskID, end)
 }

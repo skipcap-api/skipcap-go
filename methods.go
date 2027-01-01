@@ -60,6 +60,11 @@ func (c *Client) Solve(ctx context.Context, task Task, opts ...Option) (*Solutio
 // file counts towards it.
 func (c *Client) prepare(ctx context.Context, s *settings, task Task, end time.Time) ([]byte, error) {
 	s.taskProxy = task.proxy()
+	if st, ok := task.(secretTask); ok {
+		s.extraSecrets = st.taskSecrets()
+	} else {
+		s.extraSecrets = nil
+	}
 	body, err := task.encode()
 	if err != nil {
 		return nil, err
@@ -113,8 +118,17 @@ func (c *Client) HCaptcha(ctx context.Context, task HCaptchaTask, opts ...Option
 	return c.Solve(ctx, task, opts...)
 }
 
+// AkamaiWeb generates an Akamai Web challenge payload.
+func (c *Client) AkamaiWeb(ctx context.Context, task AkamaiWebTask, opts ...Option) (*Solution, error) {
+	return c.Solve(ctx, task, opts...)
+}
+
 // Submit creates a task and returns its task ID at once. Collect the answer
 // with Wait or Result.
+//
+// Submit remembers task-bound secrets in memory for up to 1,024 recent task
+// IDs on this client so Result, Wait and Report continue to redact them on
+// error.
 func (c *Client) Submit(ctx context.Context, task Task, opts ...Option) (string, error) {
 	s, err := c.settings(opts)
 	if err != nil {
@@ -143,6 +157,7 @@ func (c *Client) Submit(ctx context.Context, task Task, opts ...Option) (string,
 	if json.Unmarshal(rep.body, &created) != nil || created.TaskID == "" {
 		return "", unexpected(&s, rep)
 	}
+	c.rememberTaskSecrets(created.TaskID, &s)
 	return created.TaskID, nil
 }
 
@@ -150,11 +165,13 @@ func (c *Client) Submit(ctx context.Context, task Task, opts ...Option) (string,
 // task is being solved, and a KindTaskFailed error when the task failed.
 // With a wait of up to 60 seconds, in whole seconds, the API answers as soon
 // as the task finishes, or after the wait if it is still being solved.
+// Errors redact the API key and secrets from up to 1,024 recent task IDs
+// tracked by this client.
 func (c *Client) Result(ctx context.Context, taskID string, wait time.Duration, opts ...Option) (*Solution, error) {
 	if wait < 0 || wait > maxWait*time.Second || wait%time.Second != 0 {
 		return nil, fmt.Errorf("skipcap: wait must be from 0 to %d seconds in whole seconds", maxWait)
 	}
-	s, err := c.settings(opts)
+	s, err := c.settingsForTask(taskID, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -182,11 +199,13 @@ func (c *Client) Result(ctx context.Context, taskID string, wait time.Duration, 
 // With a zero interval each request waits on the API until the task finishes,
 // for up to Timeouts.TokenDeadline. With an interval the client asks every
 // interval instead, for up to Timeouts.PollDeadline.
+// Errors redact the API key and secrets from up to 1,024 recent task IDs
+// tracked by this client.
 func (c *Client) Wait(ctx context.Context, taskID string, interval time.Duration, opts ...Option) (*Solution, error) {
 	if interval < 0 {
 		return nil, errors.New("skipcap: interval must not be negative")
 	}
-	s, err := c.settings(opts)
+	s, err := c.settingsForTask(taskID, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -199,11 +218,13 @@ func (c *Client) Wait(ctx context.Context, taskID string, interval time.Duration
 // Report tells whether the answer worked on the target site, Good or Bad.
 // Send it within 5 minutes after the task is solved; a new report replaces
 // the previous one. The client never sends a report by itself.
+// Errors redact the API key and secrets from up to 1,024 recent task IDs
+// tracked by this client.
 func (c *Client) Report(ctx context.Context, taskID string, verdict Verdict, opts ...Option) error {
 	if verdict != Good && verdict != Bad {
 		return fmt.Errorf("skipcap: verdict must be %q or %q", Good, Bad)
 	}
-	s, err := c.settings(opts)
+	s, err := c.settingsForTask(taskID, opts)
 	if err != nil {
 		return err
 	}

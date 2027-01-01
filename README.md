@@ -2,7 +2,7 @@
 
 The official Go client of the [SkipCap](https://skipcap.io) API: image and
 text CAPTCHAs, image grids, reCAPTCHA v2 and v3, Cloudflare Turnstile, the
-Cloudflare challenge page, AWS WAF and hCaptcha.
+Cloudflare challenge page, AWS WAF, hCaptcha and Akamai Web.
 
 - One call per CAPTCHA, no polling loop to write.
 - Typed results and one error type with stable codes.
@@ -284,6 +284,32 @@ if err != nil {
 	log.Fatal(err)
 }
 fmt.Println(solution.Answer, solution.UserAgent, solution.RespKey)
+```
+
+### Akamai Web
+
+Pass `PageURL`, `UserAgent`, `AcceptLanguage`, `Cookies` and `Material`
+(`Family`, `ScriptURL`, `Script`, `ScriptUnits`, `XhrOverrides`, or
+`SecCptChallenge` and `SecCptCookie` for `sec_cpt`). When `Material.Context` or
+`Material.SecCptChallenge` is set, a failed task is not sent again
+automatically.
+
+```go
+solution, err := client.AkamaiWeb(ctx, skipcap.AkamaiWebTask{
+	PageURL:        "https://example.com/",
+	UserAgent:      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36",
+	AcceptLanguage: "en-US,en;q=0.9",
+	Material: &skipcap.AkamaiMaterial{
+		Family:    skipcap.AkamaiFamilySensorV3,
+		Profile:   "mac154",
+		ScriptURL: "https://example.com/sensor.js",
+		Script:    "window._example = 1;",
+	},
+})
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(solution.Answer)
 ```
 
 ### Any kind
@@ -574,7 +600,7 @@ fmt.Println(client)
 | `LongRequest` | 75 s | one `Solve` request, or `Result` with a wait; at least 10 s |
 | `Request` | 30 s | every other request |
 | `ImageDeadline` | 70 s | a whole `Solve` of an image, text or grid task |
-| `TokenDeadline` | 300 s | a whole `Solve` of a reCAPTCHA, Turnstile, AWS WAF or hCaptcha task, and `Wait` with interval 0 |
+| `TokenDeadline` | 300 s | a whole `Solve` of a reCAPTCHA, Turnstile, AWS WAF, hCaptcha or Akamai Web task, and `Wait` with interval 0 |
 | `PollDeadline` | 180 s | a whole `Wait` with an interval |
 
 Keep `LongRequest` at 65–75 s: the API holds such a request for up to 60 s.

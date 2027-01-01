@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.4.0
+
+Akamai Web support.
+
+- Add `AkamaiWebTask`, `AkamaiMaterial`, `AkamaiScriptUnit`,
+  `AkamaiXhrOverride`, `AkamaiSecCptChallenge`, and `Client.AkamaiWeb()` for
+  Akamai Web payload generation tasks (`type: "akamai_web"`), supporting
+  `sensor_v2`, `sensor_v3`, `sbsd`, `interstitial`, and `sec_cpt` flows.
+- Add `AkamaiFailure`, `Error.AkamaiFailure`, and Akamai error codes
+  (`CodeMissingAkamaiParams`, `CodeUnsupportedFlowFamily`,
+  `CodeAkamaiNotConfigured`, `CodeAkamaiError`, `CodeAkamaiContextExpired`,
+  `CodeAkamaiContextInvalid`, `CodeAkamaiScriptUnavailable`,
+  `CodeRuntimeFailed`, `CodeSolverDeadlineExceeded`).
+- Redact sensitive Akamai session cookies, script sources, `xhr_overrides`
+  entries, `context`, and `sec_cpt` inputs in `fmt`, `log/slog`, and error
+  bodies.
+
 ## 0.3.0
 
 hCaptcha support.
